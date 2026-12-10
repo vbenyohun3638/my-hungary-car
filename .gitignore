@@ -1,0 +1,23 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+export_presets.cfg
+export_credentials.cfg
+*.tmp
+
+# Godot futtatható és exportált fájlok
+*.exe
+*.pck
+*.zip
+
+# Python (eszkozok/)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Rendszer
+.DS_Store
+Thumbs.db
+desktop.ini

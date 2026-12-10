@@ -1,0 +1,7 @@
+Kreditek / Credits
+
+Az autó karosszériája (auto.glb):
+This work is based on "Old Chevrolet Geo Metro" (https://sketchfab.com/3d-models/old-chevrolet-geo-metro-90c79ddc7c09406bb1be18858624d2c7) by Vintar (https://sketchfab.com/vintar) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+Változtatások: fehérre festve, átméretezve, átlátszó üvegek, az ajtók, a motorháztető és a csomagtérajtó külön nyitható részekre bontva, rendszámok (kitalált), saját beltér és motortér hozzáadva.
+A beltér, a motortér és a mechanika saját készítésű (a korábbi Swift modellből).

@@ -1,0 +1,677 @@
+extends Node3D
+# Magyar parasztház + udvar + garázs + út a Balatonig. Minden kódból épül fel.
+#
+# Elrendezés (Z = dél felé, a Balaton irányába):
+#   Ház:      x -7..7,  z 0..6  (tornác z 6..8.4)
+#   Garázs:   x 10..18, z 0..8  (kapu z=8-nál)
+#   Udvar:    x -16..26, z -12..30 (kerítés, kapu z=30-nál)
+#   Földút:   z 30..57 a Balatonig, stég a vízbe
+
+const CAR_ORIGIN := Vector3(14, 0, 4)
+
+const CREAM := Color(0.96, 0.93, 0.86)
+const BROWN := Color(0.40, 0.22, 0.10)
+const DARK_WOOD := Color(0.30, 0.18, 0.09)
+const ROOF := Color(0.62, 0.27, 0.15)
+const WOOD_FLOOR := Color(0.55, 0.38, 0.22)
+const BRICK := Color(0.62, 0.35, 0.25)
+const FENCE := Color(0.58, 0.42, 0.26)
+const GRASS := Color(0.30, 0.55, 0.20)
+const SAND := Color(0.85, 0.78, 0.55)
+const GRAVEL := Color(0.68, 0.62, 0.50)
+
+func _ready() -> void:
+	_build_environment()
+	_build_ground()
+	_build_house()
+	_build_garage()
+	_build_yard()
+	_build_lake()
+	if ResourceLoader.exists("res://swift.glb") or ResourceLoader.exists("res://models/swift.glb"):
+		_spawn_swift()
+	else:
+		push_warning("Nem található a swift.glb fájl!")
+
+	var player := Player.new()
+	player.position = Vector3(0.5, 0.95, 4.5)
+	add_child(player)
+
+	_start_nature_ambience()
+
+# =====================================================================
+#  Segédek
+# =====================================================================
+
+func _mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.9
+	if color.a < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.roughness = 0.1
+	return m
+
+# tömör doboz ütközéssel
+func _box(pos: Vector3, size: Vector3, color: Color) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.position = pos
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	bm.material = _mat(color)
+	mi.mesh = bm
+	if color.a < 0.99:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	b.add_child(mi)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	b.add_child(cs)
+	add_child(b)
+	return b
+
+# csak látvány, ütközés nélkül
+func _deco(pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	bm.material = _mat(color)
+	mi.mesh = bm
+	mi.position = pos
+	add_child(mi)
+	return mi
+
+func _sphere(pos: Vector3, r: float, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.material = _mat(color)
+	mi.mesh = sm
+	mi.position = pos
+	add_child(mi)
+	return mi
+
+func _cyl(pos: Vector3, radius: float, height: float, color: Color, collide: bool = true) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.position = pos
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = height
+	cm.material = _mat(color)
+	mi.mesh = cm
+	b.add_child(mi)
+	if collide:
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = radius
+		sh.height = height
+		cs.shape = sh
+		b.add_child(cs)
+	add_child(b)
+	return b
+
+# láthatatlan fal (a pálya széle)
+func _barrier(pos: Vector3, size: Vector3) -> void:
+	var b := StaticBody3D.new()
+	b.position = pos
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	b.add_child(cs)
+	add_child(b)
+
+func _light(pos: Vector3, energy: float, range_: float) -> void:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_energy = energy
+	l.omni_range = range_
+	add_child(l)
+
+func _roof(center: Vector3, base_w: float, height: float, length: float, color: Color) -> void:
+	# nyeregtető, a gerinc az X tengellyel párhuzamos
+	var mi := MeshInstance3D.new()
+	var pr := PrismMesh.new()
+	pr.size = Vector3(base_w, height, length)
+	pr.material = _mat(color)
+	mi.mesh = pr
+	mi.position = center
+	mi.rotation_degrees.y = 90.0
+	add_child(mi)
+
+# ---------- falak, ablakok, ajtók ----------
+
+func _seg(axis: String, fixed: float, s0: float, s1: float, y0: float, y1: float, thick: float, color: Color) -> void:
+	var length := s1 - s0
+	if length <= 0.001 or (y1 - y0) <= 0.001:
+		return
+	var c := (s0 + s1) / 2.0
+	var cy := (y0 + y1) / 2.0
+	if axis == "x":
+		_box(Vector3(c, cy, fixed), Vector3(length, y1 - y0, thick), color)
+	else:
+		_box(Vector3(fixed, cy, c), Vector3(thick, y1 - y0, length), color)
+
+# fal nyílásokkal. axis "x": a fal az X mentén fut z=fixed-nél; "z": a Z mentén fut x=fixed-nél
+func _wall(axis: String, fixed: float, a0: float, a1: float, openings: Array, color: Color, thick: float = 0.3, height: float = 3.0) -> void:
+	var ops: Array = openings.duplicate()
+	ops.sort_custom(func(p, q): return p["a0"] < q["a0"])
+	var cur := a0
+	for o in ops:
+		_seg(axis, fixed, cur, o["a0"], 0.0, height, thick, color)
+		_seg(axis, fixed, o["a0"], o["a1"], 0.0, o["y0"], thick, color)
+		_seg(axis, fixed, o["a0"], o["a1"], o["y1"], height, thick, color)
+		cur = o["a1"]
+	_seg(axis, fixed, cur, a1, 0.0, height, thick, color)
+
+func _window(axis: String, fixed: float, a0: float, a1: float, y0: float, y1: float, flowers: bool) -> void:
+	var w := a1 - a0
+	var h := y1 - y0
+	var c := (a0 + a1) / 2.0
+	var cy := (y0 + y1) / 2.0
+	var t := 0.34
+	var frames: Array = [
+		[Vector3(0, h / 2.0 - 0.04, 0), Vector3(w, 0.08, t)],
+		[Vector3(0, -h / 2.0 + 0.04, 0), Vector3(w, 0.08, t)],
+		[Vector3(-w / 2.0 + 0.04, 0, 0), Vector3(0.08, h, t)],
+		[Vector3(w / 2.0 - 0.04, 0, 0), Vector3(0.08, h, t)],
+		[Vector3(0, 0, 0), Vector3(0.04, h, 0.1)],
+		[Vector3(0, 0, 0), Vector3(w, 0.04, 0.1)],
+	]
+	for f in frames:
+		var off: Vector3 = f[0]
+		var sz: Vector3 = f[1]
+		if axis == "x":
+			_deco(Vector3(c + off.x, cy + off.y, fixed + off.z), sz, BROWN)
+		else:
+			_deco(Vector3(fixed + off.z, cy + off.y, c + off.x), Vector3(sz.z, sz.y, sz.x), BROWN)
+	# üveg (ütközéssel, hogy ne lehessen átmenni)
+	var glass := Color(0.6, 0.8, 0.95, 0.35)
+	if axis == "x":
+		_box(Vector3(c, cy, fixed), Vector3(w, h, 0.04), glass)
+	else:
+		_box(Vector3(fixed, cy, c), Vector3(0.04, h, w), glass)
+	# virágláda az ablak alatt (csak a homlokzaton)
+	if flowers and axis == "x":
+		_deco(Vector3(c, y0 - 0.12, fixed + 0.3), Vector3(w + 0.1, 0.25, 0.3), BROWN)
+		_deco(Vector3(c, y0 + 0.04, fixed + 0.3), Vector3(w, 0.14, 0.24), Color(0.85, 0.15, 0.25))
+
+func _door(hinge: Vector3, base_y: float, w: float, h: float, color: Color, label: String, open_angle: float) -> void:
+	var d := Door.new()
+	d.position = hinge
+	d.rotation_degrees.y = base_y
+	d.base_y = base_y
+	d.open_angle = open_angle
+	d.label = label
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(w, h, 0.06)
+	bm.material = _mat(color)
+	mi.mesh = bm
+	mi.position = Vector3(w / 2.0, h / 2.0, 0)
+	d.add_child(mi)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(w, h, 0.06)
+	cs.shape = bs
+	cs.position = Vector3(w / 2.0, h / 2.0, 0)
+	d.add_child(cs)
+	var handle := MeshInstance3D.new()
+	var hm := BoxMesh.new()
+	hm.size = Vector3(0.05, 0.05, 0.14)
+	hm.material = _mat(Color(0.8, 0.65, 0.2))
+	handle.mesh = hm
+	handle.position = Vector3(w - 0.12, h * 0.48, 0)
+	d.add_child(handle)
+	add_child(d)
+
+# windows: [[a0, a1, y0, y1], ...]   doors: [[a0, a1, magasság, felirat, nyitási_szög], ...]
+func _wall_full(axis: String, fixed: float, a0: float, a1: float, windows: Array, doors: Array, color: Color, thick: float = 0.3, flowers: bool = false) -> void:
+	var ops: Array = []
+	for w in windows:
+		ops.append({"a0": w[0], "a1": w[1], "y0": w[2], "y1": w[3]})
+	for d in doors:
+		ops.append({"a0": d[0], "a1": d[1], "y0": 0.0, "y1": d[2]})
+	_wall(axis, fixed, a0, a1, ops, color, thick)
+	for w in windows:
+		_window(axis, fixed, w[0], w[1], w[2], w[3], flowers)
+	for d in doors:
+		var width: float = d[1] - d[0]
+		if axis == "x":
+			_door(Vector3(d[0], 0.03, fixed), 0.0, width, d[2], BROWN, d[3], d[4])
+		else:
+			_door(Vector3(fixed, 0.03, d[0]), -90.0, width, d[2], BROWN, d[3], d[4])
+
+# =====================================================================
+#  Környezet, talaj
+# =====================================================================
+
+func _build_environment() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, 40, 0)
+	sun.light_energy = 1.3
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 90.0
+	add_child(sun)
+
+func _build_ground() -> void:
+	# fű: z -150..52, homok: z 52..57.5 (a teteje y=0)
+	_box(Vector3(0, -0.5, -49), Vector3(300, 1, 202), GRASS)
+	_box(Vector3(0, -0.5, 54.75), Vector3(300, 1, 5.5), SAND)
+	# lejtős homokos meder a vízbe
+	var ramp := _box(Vector3(0, -0.5, 61), Vector3(300, 0.4, 7), SAND)
+	ramp.rotation.x = 0.09
+	# mederfenék
+	_box(Vector3(0, -1.12, 77.25), Vector3(300, 1, 25.5), SAND)
+
+	# a pálya szélei (láthatatlan falak)
+	_barrier(Vector3(0, 2, -40.5), Vector3(120, 6, 1))
+	_barrier(Vector3(58.5, 2, 20), Vector3(1, 6, 120))
+	_barrier(Vector3(-58.5, 2, 20), Vector3(1, 6, 120))
+	_barrier(Vector3(0, 2, 78.5), Vector3(120, 6, 1))
+
+# =====================================================================
+#  Ház (részletes, realisztikusabb elemek, azonos alaprajzzal)
+# =====================================================================
+
+func _build_house() -> void:
+	# padló, mennyezet, tornác (lábazattal, deszkázattal, szegéllyel)
+	_box(Vector3(0, -0.02, 3), Vector3(14.3, 0.1, 6.3), WOOD_FLOOR)
+	_deco(Vector3(0, 0.032, 3), Vector3(14.0, 0.006, 6.0), WOOD_FLOOR.darkened(0.12))
+	for px in range(-6, 7):
+		_deco(Vector3(float(px), 0.034, 3), Vector3(0.02, 0.006, 5.95), DARK_WOOD.lightened(0.08))
+	_box(Vector3(0, 3.1, 3), Vector3(14.3, 0.2, 6.3), CREAM)
+	_deco(Vector3(0, 2.99, 3), Vector3(14.0, 0.04, 6.0), CREAM.lightened(0.04))
+
+	# tornác téglajárda + lábazati sáv
+	_box(Vector3(0, -0.02, 7.275), Vector3(14.3, 0.1, 2.25), BRICK)
+	_deco(Vector3(0, -0.08, 3.0), Vector3(14.45, 0.14, 6.45), BRICK.darkened(0.15))
+	_deco(Vector3(0, -0.08, 7.275), Vector3(14.45, 0.14, 2.35), BRICK.darkened(0.15))
+
+	# külső falak
+	# homlokzat (z=6): ablak, bejárati ajtó, ablak, kamra ajtó, ablak
+	_wall_full("x", 6.0, -7.15, 7.15,
+		[[-5.5, -3.7, 0.9, 2.1], [1.3, 2.7, 0.9, 2.1], [5.6, 6.6, 0.9, 2.1]],
+		[[-0.5, 0.5, 2.2, "Bejárati ajtó", -100.0], [4.0, 5.0, 2.2, "Kamra ajtó", -100.0]],
+		CREAM, 0.3, true)
+	# hátsó fal (z=0)
+	_wall_full("x", 0.0, -7.15, 7.15,
+		[[-5.5, -3.7, 0.9, 2.1], [0.5, 2.1, 0.9, 2.1], [4.5, 6.0, 0.9, 2.1]],
+		[], CREAM)
+	# oldalfalak
+	_wall_full("z", -7.0, 0.15, 5.85, [[2.0, 3.6, 0.9, 2.1]], [], CREAM)
+	_wall_full("z", 7.0, 0.15, 5.85, [[2.0, 3.6, 0.9, 2.1]], [], CREAM)
+	# belső falak ajtóval: szoba | konyha | kamra
+	_wall_full("z", -2.0, 0.15, 5.85, [], [[2.5, 3.5, 2.2, "Szobaajtó", -90.0]], CREAM, 0.2)
+	_wall_full("z", 3.0, 0.15, 5.85, [], [[2.5, 3.5, 2.2, "Kamraajtó", 90.0]], CREAM, 0.2)
+
+	# tornác: oszlopok (talapzattal, oszloptesttel, fejezettel), gerenda, mennyezet
+	for x in [-6.9, -2.0, 3.0, 6.9]:
+		_box(Vector3(x, 1.5, 8.1), Vector3(0.35, 3.0, 0.35), CREAM)
+		_deco(Vector3(x, 0.12, 8.1), Vector3(0.44, 0.24, 0.44), BRICK)
+		_deco(Vector3(x, 2.88, 8.1), Vector3(0.44, 0.14, 0.44), CREAM.darkened(0.08))
+	_deco(Vector3(0, 3.08, 8.1), Vector3(14.3, 0.2, 0.35), CREAM)
+	_deco(Vector3(0, 2.96, 8.1), Vector3(14.3, 0.06, 0.24), DARK_WOOD)
+	_deco(Vector3(0, 3.04, 7.3), Vector3(14.3, 0.06, 2.6), CREAM)
+
+	# tető + kémény (tiszta nyeregtető, párkányos téglakémény)
+	_roof(Vector3(0, 4.25, 4.0), 9.2, 2.3, 15.6, ROOF)
+	_deco(Vector3(-1.5, 5.2, 3.5), Vector3(0.7, 1.7, 0.7), BRICK)
+	_deco(Vector3(-1.5, 6.08, 3.5), Vector3(0.84, 0.12, 0.84), BRICK.darkened(0.15))
+
+	# fények
+	_light(Vector3(-4.5, 2.6, 3), 1.2, 7.0)
+	_light(Vector3(0.5, 2.6, 3), 1.3, 7.0)
+	_light(Vector3(5, 2.6, 3), 1.0, 6.0)
+	_light(Vector3(0, 2.8, 7.3), 0.8, 6.0)
+
+	# --- szoba (részletesebb ágy, párna, takaró, szekrény, szőnyeg) ---
+	_box(Vector3(-5.2, 0.22, 1.0), Vector3(2.0, 0.24, 1.1), DARK_WOOD)
+	_deco(Vector3(-5.2, 0.41, 1.0), Vector3(1.9, 0.16, 1.0), Color(0.92, 0.90, 0.86))
+	_deco(Vector3(-5.0, 0.51, 1.0), Vector3(1.35, 0.06, 1.03), Color(0.55, 0.15, 0.15))
+	_deco(Vector3(-6.16, 0.55, 1.0), Vector3(0.10, 0.85, 1.14), DARK_WOOD)
+	for lx in [-6.10, -4.30]:
+		for lz in [0.52, 1.48]:
+			_deco(Vector3(lx, 0.06, lz), Vector3(0.08, 0.12, 0.08), DARK_WOOD.darkened(0.2))
+	_deco(Vector3(-5.9, 0.54, 1.0), Vector3(0.46, 0.11, 0.76), Color(0.96, 0.96, 0.97))
+	_deco(Vector3(-5.9, 0.57, 1.0), Vector3(0.38, 0.06, 0.68), Color(0.98, 0.98, 0.99))
+
+	_box(Vector3(-6.5, 1.0, 3.5), Vector3(0.6, 2.0, 1.4), DARK_WOOD)
+	_deco(Vector3(-6.19, 1.02, 3.14), Vector3(0.03, 1.82, 0.65), DARK_WOOD.lightened(0.08))
+	_deco(Vector3(-6.19, 1.02, 3.86), Vector3(0.03, 1.82, 0.65), DARK_WOOD.lightened(0.08))
+	_deco(Vector3(-6.16, 1.02, 3.44), Vector3(0.03, 0.14, 0.03), Color(0.8, 0.65, 0.2))
+	_deco(Vector3(-6.16, 1.02, 3.56), Vector3(0.03, 0.14, 0.03), Color(0.8, 0.65, 0.2))
+	_deco(Vector3(-6.48, 2.02, 3.5), Vector3(0.66, 0.06, 1.46), DARK_WOOD.darkened(0.12))
+
+	_deco(Vector3(-4.2, 0.036, 4.2), Vector3(2.2, 0.01, 1.4), Color(0.6, 0.2, 0.2))
+	_deco(Vector3(-4.2, 0.038, 4.2), Vector3(1.96, 0.008, 1.16), Color(0.75, 0.55, 0.25))
+	_deco(Vector3(-4.2, 0.040, 4.2), Vector3(1.76, 0.008, 0.96), Color(0.52, 0.16, 0.16))
+
+	# --- konyha (részletesebb asztal, terítő, székek, tűzhely, konyhaszekrény) ---
+	_box(Vector3(0.8, 0.76, 2.2), Vector3(1.4, 0.08, 0.9), BROWN)
+	for lx in [0.18, 1.42]:
+		for lz in [1.82, 2.58]:
+			_box(Vector3(lx, 0.36, lz), Vector3(0.08, 0.72, 0.08), BROWN.darkened(0.12))
+	_deco(Vector3(0.8, 0.805, 2.2), Vector3(1.0, 0.01, 0.6), Color(0.9, 0.2, 0.2))
+	_deco(Vector3(0.8, 0.812, 2.2), Vector3(0.84, 0.006, 0.44), Color(0.96, 0.93, 0.86))
+
+	for sx in [-0.5, 2.0]:
+		_box(Vector3(sx, 0.44, 3.2), Vector3(0.4, 0.06, 0.4), BROWN)
+		for lx in [-0.16, 0.16]:
+			for lz in [-0.16, 0.16]:
+				_box(Vector3(sx + lx, 0.21, 3.2 + lz), Vector3(0.05, 0.42, 0.05), BROWN.darkened(0.12))
+		_deco(Vector3(sx, 0.70, 3.38), Vector3(0.38, 0.48, 0.05), BROWN)
+
+	_box(Vector3(2.4, 0.45, 0.6), Vector3(0.7, 0.9, 0.7), Color(0.15, 0.15, 0.15))
+	_deco(Vector3(2.4, 0.91, 0.6), Vector3(0.72, 0.03, 0.72), Color(0.22, 0.22, 0.24))
+	for rx in [2.22, 2.58]:
+		for rz in [0.42, 0.78]:
+			_deco(Vector3(rx, 0.935, rz), Vector3(0.12, 0.02, 0.12), Color(0.07, 0.07, 0.08))
+	_deco(Vector3(2.4, 0.42, 0.96), Vector3(0.58, 0.42, 0.03), Color(0.25, 0.25, 0.28))
+
+	_box(Vector3(-0.8, 0.46, 0.5), Vector3(1.4, 0.92, 0.5), Color(0.7, 0.55, 0.35))
+	_deco(Vector3(-0.8, 0.94, 0.5), Vector3(1.46, 0.05, 0.56), DARK_WOOD)
+	_deco(Vector3(-1.14, 0.44, 0.76), Vector3(0.64, 0.72, 0.03), Color(0.75, 0.60, 0.40))
+	_deco(Vector3(-0.46, 0.44, 0.76), Vector3(0.64, 0.72, 0.03), Color(0.75, 0.60, 0.40))
+
+	# --- kamra (polc deszkákkal + részletes ládák) ---
+	_box(Vector3(6.6, 1.0, 2.0), Vector3(0.5, 2.0, 3.0), BROWN)
+	for py in [0.45, 0.95, 1.45, 1.95]:
+		_deco(Vector3(6.55, py, 2.0), Vector3(0.54, 0.04, 3.04), BROWN.lightened(0.12))
+	for bx in [4.0, 4.8]:
+		_box(Vector3(bx, 0.25, 0.7), Vector3(0.6, 0.5, 0.6), Color(0.7, 0.55, 0.3))
+		_deco(Vector3(bx, 0.51, 0.7), Vector3(0.64, 0.03, 0.64), Color(0.76, 0.61, 0.36))
+		_deco(Vector3(bx, 0.25, 1.01), Vector3(0.62, 0.06, 0.03), Color(0.55, 0.42, 0.22))
+
+	# --- tornác (részletesebb pad, kinti asztal, terítő, székek) ---
+	_box(Vector3(-1.2, 0.42, 7.6), Vector3(1.4, 0.07, 0.45), BROWN)
+	for lx in [-1.8, -0.6]:
+		for lz in [7.42, 7.78]:
+			_box(Vector3(lx, 0.20, lz), Vector3(0.07, 0.40, 0.07), BROWN.darkened(0.12))
+	_deco(Vector3(-1.2, 0.68, 7.80), Vector3(1.4, 0.36, 0.05), BROWN)
+
+	_box(Vector3(4.6, 0.76, 7.3), Vector3(1.0, 0.08, 1.0), BROWN)
+	for lx in [4.15, 5.05]:
+		for lz in [6.85, 7.75]:
+			_box(Vector3(lx, 0.36, lz), Vector3(0.08, 0.72, 0.08), BROWN.darkened(0.12))
+	_deco(Vector3(4.6, 0.805, 7.3), Vector3(0.9, 0.01, 0.9), Color(0.95, 0.9, 0.9))
+	_deco(Vector3(4.6, 0.812, 7.3), Vector3(0.74, 0.006, 0.74), Color(0.98, 0.96, 0.94))
+
+	for sx in [3.6, 5.6]:
+		_box(Vector3(sx, 0.44, 7.3), Vector3(0.4, 0.06, 0.4), BROWN)
+		for lx in [-0.16, 0.16]:
+			for lz in [-0.16, 0.16]:
+				_box(Vector3(sx + lx, 0.21, 7.3 + lz), Vector3(0.05, 0.42, 0.05), BROWN.darkened(0.12))
+		_deco(Vector3(sx, 0.70, 7.48), Vector3(0.38, 0.48, 0.05), BROWN)
+
+# =====================================================================
+#  Garázs (külön épület az udvaron)
+# =====================================================================
+
+func _build_garage() -> void:
+	var g := Color(0.93, 0.90, 0.78)
+	_box(Vector3(14, -0.02, 4), Vector3(8.3, 0.1, 8.3), Color(0.5, 0.5, 0.5))
+	_wall_full("x", 0.0, 9.85, 18.15, [[13.0, 15.0, 1.2, 2.2]], [], g)
+	_wall("x", 8.0, 9.85, 18.15, [{"a0": 12.0, "a1": 16.0, "y0": 0.0, "y1": 2.6}], g)
+	_wall("z", 10.0, 0.15, 7.85, [], g)
+	_wall("z", 18.0, 0.15, 7.85, [], g)
+	# kétszárnyú garázskapu
+	_door(Vector3(12.0, 0.03, 8.0), 0.0, 2.0, 2.6, Color(0.35, 0.25, 0.15), "Garázskapu", -100.0)
+	_door(Vector3(16.0, 0.03, 8.0), 180.0, 2.0, 2.6, Color(0.35, 0.25, 0.15), "Garázskapu", 100.0)
+	_roof(Vector3(14, 4.0, 4.0), 8.8, 2.0, 9.0, Color(0.5, 0.3, 0.2))
+	_light(Vector3(14, 2.7, 4), 2.0, 10.0)
+
+# =====================================================================
+#  Udvar
+# =====================================================================
+
+func _fence(axis: String, fixed: float, a0: float, a1: float) -> void:
+	var length := a1 - a0
+	var c := (a0 + a1) / 2.0
+	var n := int(ceil(length / 2.0))
+	for i in range(n + 1):
+		var t := a0 + length * float(i) / float(n)
+		if axis == "x":
+			_box(Vector3(t, 0.55, fixed), Vector3(0.12, 1.1, 0.12), FENCE)
+		else:
+			_box(Vector3(fixed, 0.55, t), Vector3(0.12, 1.1, 0.12), FENCE)
+	for y in [0.45, 0.9]:
+		if axis == "x":
+			_box(Vector3(c, y, fixed), Vector3(length, 0.08, 0.05), FENCE)
+		else:
+			_box(Vector3(fixed, y, c), Vector3(0.05, 0.08, length), FENCE)
+
+func _tree(pos: Vector3, s: float, leaf: Color) -> void:
+	_cyl(pos + Vector3(0, 1.3 * s, 0), 0.2 * s, 2.6 * s, Color(0.35, 0.22, 0.12))
+	_sphere(pos + Vector3(0, 3.4 * s, 0), 1.6 * s, leaf)
+	_sphere(pos + Vector3(0.9 * s, 2.9 * s, 0.4 * s), 1.1 * s, leaf.darkened(0.1))
+	_sphere(pos + Vector3(-0.8 * s, 3.0 * s, -0.5 * s), 1.2 * s, leaf.lightened(0.08))
+
+func _bush(pos: Vector3, r: float, flower: Color) -> void:
+	_sphere(pos + Vector3(0, r * 0.7, 0), r, Color(0.2, 0.45, 0.15))
+	_sphere(pos + Vector3(r * 0.3, r * 1.1, 0), r * 0.7, flower)
+	_sphere(pos + Vector3(-r * 0.4, r * 0.9, r * 0.2), r * 0.6, flower.lightened(0.1))
+
+func _veg_bed(pos: Vector3) -> void:
+	_deco(pos + Vector3(0, 0.1, 0), Vector3(5.0, 0.2, 1.2), Color(0.28, 0.17, 0.1))
+	for i in range(5):
+		_deco(pos + Vector3(-2.0 + i * 1.0, 0.3, 0), Vector3(0.5, 0.25, 0.9), Color(0.25, 0.6, 0.2))
+
+func _build_yard() -> void:
+	# kerítés: x -16..26, z -12..30, a kapu z=30-nál
+	_fence("x", -12.0, -16.0, 26.0)
+	_fence("z", -16.0, -12.0, 30.0)
+	_fence("z", 26.0, -12.0, 30.0)
+	_fence("x", 30.0, -16.0, -1.6)
+	_fence("x", 30.0, 1.6, 26.0)
+	_door(Vector3(-1.6, 0.03, 30.0), 0.0, 1.6, 1.2, FENCE, "Kapu", 100.0)
+	_door(Vector3(1.6, 0.03, 30.0), 180.0, 1.6, 1.2, FENCE, "Kapu", -100.0)
+
+	# utak
+	_deco(Vector3(0, 0.01, 19.0), Vector3(2.2, 0.02, 22.0), GRAVEL)       # tornác -> kapu
+	_deco(Vector3(0, 0.01, 43.75), Vector3(3.0, 0.02, 27.5), GRAVEL)      # földút a Balatonig
+	_deco(Vector3(14, 0.012, 12.0), Vector3(6.0, 0.02, 8.0), GRAVEL)      # garázs előtt
+	_deco(Vector3(7.5, 0.012, 16.0), Vector3(13.0, 0.02, 2.0), GRAVEL)    # összekötő
+
+	# gyümölcsfák az udvarban
+	var yard_trees := [Vector3(-14, 0, 8), Vector3(-11, 0, 26), Vector3(21, 0, -6), Vector3(22, 0, 16),
+		Vector3(21, 0, 26), Vector3(-6, 0, -8), Vector3(6, 0, -9), Vector3(10, 0, 22), Vector3(-13, 0, -8)]
+	for p in yard_trees:
+		_tree(p, 1.0, Color(0.25, 0.55, 0.2))
+
+	# hortenzia a tornác előtt
+	for x in [-5.5, -4.2, 2.6, 3.8]:
+		_bush(Vector3(x, 0, 9.3), 0.55, Color(0.9, 0.4, 0.7))
+
+	# veteményes ágyások
+	for z in [13.0, 16.0, 19.0]:
+		_veg_bed(Vector3(-12.0, 0, z))
+
+	# kút
+	_cyl(Vector3(8, 0.45, 12), 0.7, 0.9, Color(0.55, 0.55, 0.55))
+	_box(Vector3(7.3, 1.4, 12), Vector3(0.1, 1.4, 0.1), BROWN)
+	_box(Vector3(8.7, 1.4, 12), Vector3(0.1, 1.4, 0.1), BROWN)
+	_deco(Vector3(8, 2.15, 12), Vector3(2.0, 0.1, 1.4), ROOF)
+
+# =====================================================================
+#  Balaton
+# =====================================================================
+
+func _build_lake() -> void:
+	# víz
+	var water := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(3000, 3000)
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.1, 0.55, 0.7, 0.8)
+	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wm.roughness = 0.08
+	wm.metallic = 0.2
+	pm.material = wm
+	water.mesh = pm
+	water.position = Vector3(0, -0.35, 1500)
+	add_child(water)
+
+	# távoli hegyek a túlparton
+	for i in range(5):
+		var h := 40.0 + float(i % 3) * 30.0
+		_deco(Vector3(-1200.0 + i * 500.0, h / 2.0 - 0.35, 1400), Vector3(700, h, 120), Color(0.4, 0.5, 0.6))
+
+	# stég
+	_box(Vector3(0, 0.03, 66), Vector3(1.8, 0.1, 20), Color(0.5, 0.38, 0.25))
+	for z in range(57, 77, 4):
+		for x in [-0.8, 0.8]:
+			_box(Vector3(x, -0.06, float(z)), Vector3(0.12, 1.12, 0.12), DARK_WOOD)
+
+	# tábla az útnál
+	_box(Vector3(3.2, 0.6, 52), Vector3(0.12, 1.2, 0.12), BROWN)
+	_deco(Vector3(3.2, 1.1, 51.95), Vector3(1.4, 0.3, 0.05), Color(0.85, 0.8, 0.65))
+	var lake_sign := Label3D.new()
+	lake_sign.text = "BALATON"
+	lake_sign.font_size = 64
+	lake_sign.pixel_size = 0.004
+	lake_sign.modulate = Color(0.1, 0.1, 0.1)
+	lake_sign.position = Vector3(3.2, 1.1, 51.9)
+	lake_sign.rotation.y = PI
+	add_child(lake_sign)
+
+	# fűzfák a parton
+	var willows := [Vector3(-9, 0, 44), Vector3(8, 0, 48), Vector3(-14, 0, 54), Vector3(13, 0, 53),
+		Vector3(-6, 0, 36), Vector3(10, 0, 38)]
+	for p in willows:
+		_tree(p, 1.2, Color(0.4, 0.6, 0.25))
+
+	_build_reeds()
+
+func _build_reeds() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12345
+	var clumps := 70
+	var per_clump := 12
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.05, 1.8, 0.05)
+	bm.material = _mat(Color(0.6, 0.62, 0.28))
+	mm.mesh = bm
+	mm.instance_count = clumps * per_clump
+	var idx := 0
+	for i in range(clumps):
+		var cx := rng.randf_range(-40.0, 40.0)
+		if absf(cx) < 4.0:
+			cx = 4.0 + absf(cx) if cx >= 0.0 else -4.0 - absf(cx)
+		var cz := rng.randf_range(53.5, 57.0)
+		for j in range(per_clump):
+			var s := rng.randf_range(0.7, 1.3)
+			var pos := Vector3(cx + rng.randf_range(-0.6, 0.6), 0.9 * s, cz + rng.randf_range(-0.6, 0.6))
+			var reed_basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1, s, 1))
+			mm.set_instance_transform(idx, Transform3D(reed_basis, pos))
+			idx += 1
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+
+# =====================================================================
+#  A kész Suzuki Swift (swift.glb / models/swift.glb) a garázsban
+# =====================================================================
+
+func _spawn_swift() -> void:
+	var path := "res://swift.glb" if ResourceLoader.exists("res://swift.glb") else "res://models/swift.glb"
+	var packed := load(path) as PackedScene
+	if packed == null:
+		push_warning("Nem sikerült betölteni a modellt: " + path)
+		return
+	var car := Node3D.new()
+	car.name = "Swift"
+	car.position = CAR_ORIGIN + Vector3(0, 0.03, 0)
+	car.rotation_degrees.y = 180.0          # az orra a garázskapu felé néz
+	add_child(car)
+	var model: Node3D = packed.instantiate()
+	model.name = "Modell"
+	car.add_child(model)
+
+	# ütközőtest: alsó karosszéria + utastér
+	var body := StaticBody3D.new()
+	body.name = "Karosszeria_utkozes"
+	car.add_child(body)
+	for spec in [[Vector3(0, 0.45, 0.02), Vector3(1.62, 0.62, 3.75)], [Vector3(0, 1.10, 0.40), Vector3(1.38, 0.52, 1.5)]]:
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = spec[1]
+		cs.shape = bs
+		cs.position = spec[0]
+		body.add_child(cs)
+
+	# nyitható részek: csoportnév, felirat, zsanér, tengely, nyitási szög, ütköző közepe/mérete/dőlése
+	_make_openable(car, model, "ajto_jobb", "Jobb ajtó", Vector3(0.797, 0.58, -0.735), "y", 70.0,
+		Vector3(0.04, 0.02, 0.545), Vector3(0.10, 0.62, 1.09), 0.0)
+	_make_openable(car, model, "ajto_bal", "Bal ajtó", Vector3(-0.797, 0.58, -0.735), "y", -70.0,
+		Vector3(-0.04, 0.02, 0.545), Vector3(0.10, 0.62, 1.09), 0.0)
+	_make_openable(car, model, "motorhaztet", "Motorháztető", Vector3(0, 0.84, -0.745), "x", 62.0,
+		Vector3(0, 0.04, -0.51), Vector3(1.4, 0.10, 1.03), 0.0)
+	_make_openable(car, model, "csomagtarto_ajto", "Csomagtérajtó", Vector3(0, 1.343, 1.105), "x", -75.0,
+		Vector3(0, -0.22, 0.22), Vector3(1.3, 0.10, 0.62), 45.0)
+
+func _make_openable(car: Node3D, model: Node3D, group: String, label: String, hinge: Vector3, axis: String,
+		angle: float, col_pos: Vector3, col_size: Vector3, col_tilt_deg: float) -> void:
+	var d := Door.new()
+	d.name = "Nyitható_" + group
+	d.label = label
+	d.axis = axis
+	d.open_angle = angle
+	d.position = hinge
+	car.add_child(d)
+	for n in model.get_children():
+		var nm := String(n.name)
+		if nm == group or nm.begins_with(group + "__"):
+			n.reparent(d, true)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = col_size
+	cs.shape = bs
+	cs.position = col_pos
+	cs.rotation_degrees.x = col_tilt_deg
+	d.add_child(cs)
+
+
+# =====================================================================
+#  Nyári természetes háttérhang
+# =====================================================================
+
+func _start_nature_ambience() -> void:
+	var audio_path := "res://sounds/ambient/nyari_termeszethang_minta.ogg"
+	if not ResourceLoader.exists(audio_path):
+		push_warning("Nem található a természet háttérhangja: " + audio_path)
+		return
+
+	var ambience := load(audio_path) as AudioStreamOggVorbis
+	if ambience == null:
+		push_warning("A természet háttérhangját nem sikerült betölteni.")
+		return
+
+	ambience.loop = true
+
+	var audio_player := AudioStreamPlayer.new()
+	audio_player.name = "NatureAmbience"
+	audio_player.stream = ambience
+	audio_player.volume_db = -12.0
+	add_child(audio_player)
+	audio_player.play()
+

@@ -1,0 +1,210 @@
+class_name Player
+extends CharacterBody3D
+
+const SPEED := 4.0
+const SENS := 0.0025
+const GRAVITY := 9.8
+
+var head: Node3D
+var cam: Camera3D
+var ray: RayCast3D
+var hold_point: Node3D
+var held: CarPart = null
+
+var prompt_label: Label
+var progress_label: Label
+
+func _ready() -> void:
+	_setup_inputs()
+
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	col.shape = cap
+	add_child(col)
+
+	head = Node3D.new()
+	head.position = Vector3(0, 0.7, 0)
+	add_child(head)
+
+	cam = Camera3D.new()
+	cam.current = true
+	head.add_child(cam)
+
+	ray = RayCast3D.new()
+	ray.target_position = Vector3(0, 0, -3.0)
+	ray.collide_with_areas = true
+	ray.collide_with_bodies = true
+	ray.collision_mask = 3   # 1 = világ/alkatrész, 2 = szerelési helyek
+	ray.add_exception(self)
+	head.add_child(ray)
+
+	hold_point = Node3D.new()
+	hold_point.position = Vector3(0, -0.25, -1.4)
+	head.add_child(hold_point)
+
+	_build_hud()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _add_key(action: String, key: Key) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var e := InputEventKey.new()
+	e.physical_keycode = key
+	InputMap.action_add_event(action, e)
+
+func _setup_inputs() -> void:
+	_add_key("forward", KEY_W)
+	_add_key("back", KEY_S)
+	_add_key("left", KEY_A)
+	_add_key("right", KEY_D)
+	_add_key("interact", KEY_E)
+	_add_key("sprint", KEY_SHIFT)
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+
+	var cross := Label.new()
+	cross.text = "+"
+	cross.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cross.set_anchors_preset(Control.PRESET_CENTER)
+	cross.offset_left = -20
+	cross.offset_right = 20
+	cross.offset_top = -20
+	cross.offset_bottom = 20
+	layer.add_child(cross)
+
+	prompt_label = Label.new()
+	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	prompt_label.offset_left = -300
+	prompt_label.offset_right = 300
+	prompt_label.offset_top = -140
+	prompt_label.offset_bottom = -100
+	layer.add_child(prompt_label)
+
+	progress_label = Label.new()
+	progress_label.position = Vector2(20, 20)
+	layer.add_child(progress_label)
+
+func _unhandled_input(event: InputEvent) -> void:
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if event is InputEventMouseMotion and captured:
+		rotate_y(-event.relative.x * SENS)
+		head.rotation.x = clamp(head.rotation.x - event.relative.y * SENS, -1.5, 1.5)
+	elif event.is_action_pressed("interact") and captured:
+		_interact()
+	elif event.is_action_pressed("ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseButton and event.pressed and not captured:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _physics_process(delta: float) -> void:
+	# mozgás
+	var input_dir := Input.get_vector("left", "right", "forward", "back")
+	var dir := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	var spd := SPEED * (1.8 if Input.is_action_pressed("sprint") else 1.0)
+	velocity.x = dir.x * spd
+	velocity.z = dir.z * spd
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	else:
+		velocity.y = 0.0
+	move_and_slide()
+
+	# a kézben tartott alkatrész követi a kéz pontját
+	if held:
+		var diff := hold_point.global_position - held.global_position
+		held.linear_velocity = (diff * 12.0).limit_length(15.0)
+		held.angular_velocity = Vector3.ZERO
+
+	_update_hud()
+
+func _target_part(c) -> CarPart:
+	if c is CarPart:
+		return c
+	if c is CarSlot and c.mounted:
+		return c.mounted
+	return null
+
+func _update_hud() -> void:
+	var c = ray.get_collider() if ray.is_colliding() else null
+	var text := ""
+	if c is Door:
+		text = "[E] %s: %s" % ["Becsuk" if c.is_open else "Kinyit", c.label]
+	elif held:
+		if c is CarSlot and c.mounted == null:
+			if c.part_id == held.part_id:
+				text = "[E] Felszerelés: %s" % held.part_name
+			else:
+				text = "Ide nem ez való (%s)" % c.slot_name
+		else:
+			text = "[E] Letesz"
+	else:
+		var tp := _target_part(c)
+		if tp:
+			if tp.mounted_slot:
+				text = "[E] Leszerel: %s" % tp.part_name
+			else:
+				text = "[E] Felvesz: %s" % tp.part_name
+	prompt_label.text = text
+
+	var slots := get_tree().get_nodes_in_group("slots")
+	var done := 0
+	for s in slots:
+		if s.mounted != null:
+			done += 1
+	if slots.size() > 0 and done == slots.size():
+		progress_label.text = "KÉSZ A SWIFT! (következő lépés: motor beindítása, vezetés)"
+	else:
+		progress_label.text = "Szerelés: %d / %d alkatrész" % [done, slots.size()]
+
+func _interact() -> void:
+	var c = ray.get_collider() if ray.is_colliding() else null
+	if c is Door:
+		c.toggle()
+		return
+	if held:
+		if c is CarSlot and c.mounted == null and c.part_id == held.part_id:
+			_mount(held, c)
+		else:
+			_drop()
+	else:
+		var tp := _target_part(c)
+		if tp:
+			_pick(tp)
+
+func _pick(p: CarPart) -> void:
+	if p.mounted_slot:
+		p.mounted_slot.mounted = null
+		p.mounted_slot.set_ghost(true)
+		p.mounted_slot = null
+	p.freeze = false
+	p.gravity_scale = 0.0
+	p.add_collision_exception_with(self)
+	ray.add_exception(p)
+	held = p
+
+func _release(p: CarPart) -> void:
+	p.gravity_scale = 1.0
+	p.remove_collision_exception_with(self)
+	ray.remove_exception(p)
+
+func _drop() -> void:
+	var p := held
+	held = null
+	_release(p)
+
+func _mount(p: CarPart, slot: CarSlot) -> void:
+	held = null
+	_release(p)
+	p.linear_velocity = Vector3.ZERO
+	p.angular_velocity = Vector3.ZERO
+	p.freeze = true
+	p.global_transform = slot.global_transform
+	slot.mounted = p
+	p.mounted_slot = slot
+	slot.set_ghost(false)

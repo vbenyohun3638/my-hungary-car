@@ -1,0 +1,18 @@
+MY HUNGARY CAR – TERMÉSZETI HÁTTÉRHANGGAL
+
+A hangot beépítettem a main.gd fájlba: a játék főjelenetének indulásakor
+automatikusan elindul, és ismétlődik.
+
+TELEPÍTÉS:
+1. Készíts biztonsági másolatot a jelenlegi projektmappádról.
+2. Csomagold ki ezt a ZIP-et egy új mappába.
+3. Godotban válaszd az Import lehetőséget, és nyisd meg az új mappában
+   lévő project.godot fájlt.
+4. Indítsd el a játékot F6-tal vagy F5-tel.
+
+A hangfájl helye:
+res://sounds/ambient/nyari_termeszethang_minta.ogg
+
+A hangerő a main.gd fájlban az audio_player.volume_db = -12.0 sorral
+állítható. A csomag a korábban megosztott videóból kivont hangsávot
+tartalmazza, nem a My Summer Car eredeti játékfájljait.
