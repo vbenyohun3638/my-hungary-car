@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b76y63lypfh3p"
-path.s3tc="res://.godot/imported/swift_1.png-cd5d5c575dcde906a4cae576b9014ea9.s3tc.ctex"
+uid="uid://ddap4cfw6h6rw"
+path.s3tc="res://.godot/imported/swift_5.png-4d99da42e199556c7f96f9c85909612b.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "fdab568905fbba6d17fcf006701da994"
+"md5": "81ffbf378945076d776234f4a33af05a"
 }
 
 [deps]
 
-source_file="res://swift_1.png"
-dest_files=["res://.godot/imported/swift_1.png-cd5d5c575dcde906a4cae576b9014ea9.s3tc.ctex"]
+source_file="res://models/swift/swift_5.png"
+dest_files=["res://.godot/imported/swift_5.png-4d99da42e199556c7f96f9c85909612b.s3tc.ctex"]
 
 [params]
 

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dbuplj351hpm5"
-path="res://.godot/imported/swift.glb-830433580219e5c212e7a2c5209359ce.scn"
+uid="uid://dj3fmwegyhrm5"
+path="res://.godot/imported/auto.glb-650045215859c1b02a7322dc598f72f8.scn"
 
 [deps]
 
-source_file="res://swift.glb"
-dest_files=["res://.godot/imported/swift.glb-830433580219e5c212e7a2c5209359ce.scn"]
+source_file="res://models/auto/auto.glb"
+dest_files=["res://.godot/imported/auto.glb-650045215859c1b02a7322dc598f72f8.scn"]
 
 [params]
 
