@@ -28,7 +28,7 @@ func _ready() -> void:
 	_build_garage()
 	_build_yard()
 	_build_lake()
-	if ResourceLoader.exists("res://auto.glb") or ResourceLoader.exists("res://swift.glb"):
+	if ResourceLoader.exists("res://models/auto/auto.glb") or ResourceLoader.exists("res://models/swift/swift.glb"):
 		_spawn_swift()
 	else:
 		push_warning("Nem található az autó modellje (auto.glb)!")
@@ -1839,7 +1839,7 @@ func _build_reeds() -> void:
 # =====================================================================
 
 func _spawn_swift() -> void:
-	var path := "res://auto.glb" if ResourceLoader.exists("res://auto.glb") else "res://swift.glb"
+	var path := "res://models/auto/auto.glb" if ResourceLoader.exists("res://models/auto/auto.glb") else "res://models/swift/swift.glb"
 	var packed := load(path) as PackedScene
 	if packed == null:
 		push_warning("Nem sikerült betölteni a modellt: " + path)
