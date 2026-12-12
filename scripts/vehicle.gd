@@ -22,9 +22,14 @@ var gear := 1                   # -1 = R, 1..5 = előremenet
 var steer := 0.0
 var gas := 0.0
 var brake_in := 0.0
-var handbrake := true
+var handbrake := true           # kézifék: [SPACE] vagy [R] bentről, kívülről [R] a vezetőajtónál / [E] a karon
 var speed_ms := 0.0             # előre pozitív
-var fuel := 0.8                 # tank 40 l
+var szereles: AutoSzereles
+var kormany_ok := true          # a kormány a helyén és rögzítve (karosszeria.gd); nélküle nem lehet kormányozni
+var motor := Motorallapot.new()  # benzin, akkumulátor, gyújtás, alkatrészek (engine_state.gd)
+var _cut := 1.0                 # akadozás (kevés benzin, hiányzó gyertya): 0..1
+var _cut_t := 0.0
+var _lamps := {}
 var coolant := 18.0
 var _crank_t := 0.0
 var _crank_need := 0.9
@@ -39,6 +44,9 @@ var _steer_pivot: Node3D
 var _steer_base: Basis
 var _pedals: Array = []         # [kuplung, fék, gáz]
 var _key_pivot: Node3D
+var _kf_pivot: Node3D           # a kézifékkar forgáspontja (hátul, a középalagúton)
+var _kf_szog := 0.0
+var _kf_hang: AudioStreamPlayer3D
 var _key_base: Basis
 var _needles := {}
 
@@ -46,6 +54,8 @@ var _audio: AudioStreamPlayer3D
 var _pb: AudioStreamGeneratorPlayback
 var _ph := 0.0
 var _ph2 := 0.0
+var _cyl := 0
+var _ph3 := 0.0
 var _snd_gas := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -98,10 +108,18 @@ func setup(model: Node3D) -> void:
 			front.append(w)
 		else:
 			rear.append(w)
+	# szerelhető alkatrészek (akku, gyertyák, elosztó, kerekek) és a fékek
+	szereles = AutoSzereles.new()
+	szereles.name = "Szereles"
+	add_child(szereles)
+	szereles.epit(self, model)
+	add_to_group("jarmu")
 	_build_steering_wheel(model)
 	_build_pedals(model)
+	_build_handbrake(model)
 	_build_key()
 	_build_needles()
+	_build_lamps()
 	_build_audio()
 
 func _build_steering_wheel(model: Node3D) -> void:
@@ -135,6 +153,70 @@ func _build_pedals(model: Node3D) -> void:
 				n.reparent(p, false)
 				(n as Node3D).transform = p.transform.affine_inverse() * t
 		_pedals.append(p)
+
+# ---------------------------------------------------------------- kézifék
+
+# A modellben a kar nagyrészt a középalagút burkolata alá süllyedt: kicsit feljebb tesszük, hogy
+# kiengedve az alagúton feküdjön, behúzva pedig látványosan felálljon.
+const KF_EMEL := 0.045          # m
+const KF_LENT := -9.0           # kiengedve (fok, a kar eleje lefelé)
+const KF_FENT := 16.0           # behúzva
+
+func _build_handbrake(model: Node3D) -> void:
+	var kar := model.get_node_or_null("belso__kezifek") as Node3D
+	_kf_pivot = Node3D.new()
+	_kf_pivot.name = "Kezifekkar"
+	_kf_pivot.position = Vector3(0.0, 0.345, 0.285)
+	add_child(_kf_pivot)
+	if kar != null:
+		var t := kar.transform
+		kar.owner = null
+		kar.reparent(_kf_pivot, false)
+		kar.transform = _kf_pivot.transform.affine_inverse() * Transform3D(t.basis, t.origin + Vector3(0, KF_EMEL, 0))
+	_kf_szog = KF_FENT if handbrake else KF_LENT
+	_kf_pivot.rotation_degrees.x = _kf_szog
+	# a kar a szerelési rétegen (2) célozható: a nyitott ajtón át [E]-vel be/ki lehet húzni
+	var a := Area3D.new()
+	a.name = "Kezifek"
+	a.collision_layer = 2
+	a.collision_mask = 0
+	a.monitoring = false
+	a.set_meta("kezifek", self)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.09, 0.14, 0.3)
+	cs.shape = bs
+	a.add_child(cs)
+	a.position = Vector3(0.0, 0.44, 0.16)
+	add_child(a)
+	# racsnis kattogás behúzáskor
+	var rate := 22050
+	var n := int(rate * 0.32)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	for i in range(n):
+		var t := float(i) / rate
+		var ph := fmod(t, 0.045)
+		var v := (rng.randf_range(-1.0, 1.0) * 0.5 + sin(t * TAU * 2400.0) * 0.5) * exp(-ph * 220.0) * 0.8
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 22000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	_kf_hang = AudioStreamPlayer3D.new()
+	_kf_hang.stream = w
+	_kf_hang.unit_size = 2.0
+	_kf_hang.volume_db = -8.0
+	_kf_hang.position = a.position
+	add_child(_kf_hang)
+
+func kezifek_valt() -> void:
+	handbrake = not handbrake
+	if handbrake and _kf_hang:
+		_kf_hang.pitch_scale = randf_range(0.95, 1.05)
+		_kf_hang.play()
+	sleeping = false
 
 func _std(c: Color, rough: float, metal: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -227,6 +309,26 @@ func _build_needles() -> void:
 	_needle("temp", px.call(880.0, 175.0), 0.032, 0.0018, 0.0030)
 	_set_needles()
 
+func _build_lamps() -> void:
+	# visszajelzők a két óra között (fent, a kormányagy fölött látszanak): kézifék és akkumulátor (piros), benzintartalék (sárga)
+	var zf := -0.596 + 0.0018
+	for spec in [["kezifek", 456.0, Color(1.0, 0.1, 0.06)], ["akku", 492.0, Color(1.0, 0.12, 0.08)], ["benzin", 528.0, Color(1.0, 0.62, 0.05)]]:
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0042
+		cm.bottom_radius = 0.0042
+		cm.height = 0.0008
+		var m := _std(Color(spec[2]).darkened(0.75), 0.4, 0.0)
+		m.emission_enabled = true
+		m.emission = spec[2]
+		m.emission_energy_multiplier = 0.0
+		cm.material = m
+		mi.mesh = cm
+		mi.rotation_degrees = Vector3(90, 0, 0)
+		mi.position = Vector3(-0.525 + float(spec[1]) / 1024.0 * 0.33, 0.813 + (1.0 - 140.0 / 340.0) * 0.11, zf)
+		add_child(mi)
+		_lamps[spec[0]] = m
+
 func _build_audio() -> void:
 	_audio = AudioStreamPlayer3D.new()
 	_audio.name = "Motorhang"
@@ -261,21 +363,38 @@ func _process(delta: float) -> void:
 				key_pos = 2
 				_crank_t = 0.0
 				_crank_need = _rng.randf_range(0.5, 0.9) * (1.3 if coolant < 30.0 else 1.0)
+				# gyengébb akkuval és kevesebb gyertyával tovább kell tekerni
+				_crank_need *= 1.0 + clampf(0.5 - motor.akku, 0.0, 0.5) * 2.0
+				_crank_need *= 1.0 + float(4 - motor.mukodo_hengerek()) * 0.6
 		if Input.is_action_just_pressed("engine_off"):
 			key_pos = 0
 			engine_on = false
 		if key_pos == 2 and not Input.is_action_pressed("ignition"):
 			key_pos = 1
-	if key_pos == 2:
+		if Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("handbrake"):
+			kezifek_valt()
+	if key_pos == 2 and not engine_on and _cranking():
 		_crank_t += delta
-		if _crank_t >= _crank_need and fuel > 0.0:
+		# indulás: ha minden megvan, és elég ideig tekert az önindító
+		if _crank_t >= _crank_need and motor.indithato() == "":
 			engine_on = true
 			rpm = 1300.0
 			key_pos = 1
 	if key_pos == 0:
 		engine_on = false
+	# járó motor leáll, ha elfogy a benzin, nincs szikra vagy áram
+	if engine_on and not motor.jarhat():
+		engine_on = false
+	motor.frissit(delta, key_pos >= 1 and motor.villany_van(), key_pos == 2 and _cranking(), engine_on, rpm, gas)
 	_animate(delta)
 	_fill_audio()
+
+func _cranking() -> bool:
+	# forog-e az önindító (kell hozzá önindító és elég erős akku)
+	return motor.van("onindito") and motor.akku_bekotve() and motor.akku >= 0.12
+
+func _crank_rpm() -> float:
+	return 260.0 * clampf(0.35 + motor.akku, 0.4, 1.0)
 
 # ---------------------------------------------------------------- fizika
 
@@ -286,8 +405,7 @@ func _physics_process(delta: float) -> void:
 	var drv := driver != null
 	var in_gas := Input.get_action_strength("forward") if drv else 0.0
 	var in_brk := Input.get_action_strength("back") if drv else 0.0
-	var in_steer := (Input.get_action_strength("left") - Input.get_action_strength("right")) if drv else 0.0
-	handbrake = (Input.is_action_pressed("jump") if drv else true)
+	var in_steer := (Input.get_action_strength("left") - Input.get_action_strength("right")) if drv and kormany_ok else 0.0
 
 	# irányváltás: álló helyzetben a fék nyomva tartása hátramenetbe kapcsol, a gáz előremenetbe
 	gas = 0.0
@@ -335,7 +453,8 @@ func _physics_process(delta: float) -> void:
 	# motorfordulat
 	var drive := 0.0
 	if engine_on:
-		var from_wheels := wheel_rpm * ratio
+		var hajt := motor.hajtas_van()               # kuplung, váltó, hajtómű a helyén
+		var from_wheels := wheel_rpm * ratio if hajt else 0.0
 		var target := maxf(from_wheels, IDLE)
 		if from_wheels < 2000.0:
 			target = maxf(target, IDLE + gas * 1700.0)    # induláskor csúszik a kuplung
@@ -346,14 +465,27 @@ func _physics_process(delta: float) -> void:
 			gas = 0.0                                      # fordulatszám-határoló (hátramenetben lassabb)
 		var x := clampf((rpm - 1000.0) / 5000.0, 0.0, 1.0)
 		var torque := MAX_TORQUE * (0.68 + 0.32 * sin(PI * x))
-		if _shift_t <= 0.0:
+		# akadozás: hiányzó gyertya vagy majdnem üres tank
+		var hengerek := motor.mukodo_hengerek()
+		_cut_t -= delta
+		if _cut_t <= 0.0:
+			_cut_t = _rng.randf_range(0.05, 0.25)
+			var p_kihagy := 0.0
+			if motor.benzin < 0.4:
+				p_kihagy = 0.5
+			_cut = 0.0 if _rng.randf() < p_kihagy else 1.0
+		var teljesitmeny := float(hengerek) / 4.0 * _cut
+		torque *= teljesitmeny
+		if teljesitmeny < 0.8:
+			rpm -= delta * 600.0 * (1.0 - teljesitmeny)
+		if not hajt:
+			target = IDLE + gas * 4200.0
+			rpm = lerpf(rpm, target, clampf(delta * 3.0, 0.0, 1.0))
+		elif _shift_t <= 0.0:
 			drive = torque * gas * ratio * 0.88 / WHEEL_R
-		fuel = maxf(0.0, fuel - (0.0000006 * rpm * (0.25 + gas)) * delta)
-		if fuel <= 0.0:
-			engine_on = false
 		coolant = move_toward(coolant, 88.0, delta * (0.25 + gas * 0.35))
 	else:
-		var crank := 260.0 if key_pos == 2 else 0.0
+		var crank := _crank_rpm() if (key_pos == 2 and _cranking()) else 0.0
 		rpm = move_toward(rpm, crank, delta * (2500.0 if crank > rpm else 1800.0))
 		coolant = move_toward(coolant, 18.0, delta * 0.02)
 
@@ -374,10 +506,14 @@ func _physics_process(delta: float) -> void:
 	if not drv and spd < 2.0:
 		fb = maxf(fb, 30.0)
 		rb = maxf(rb, 30.0)
+	if handbrake and gas < 0.05:
+		rb = maxf(rb, 30.0)          # nagyobb értéknél a fizika lassan csúsztatja az álló autót (elgurult magától)
 	for w in front:
 		w.brake = fb if w.engine_force == 0.0 else 0.0
 	for w in rear:
 		w.brake = rb
+	if handbrake and gas < 0.05:
+		_kezifek_tart(delta)
 	if drv and (in_gas > 0.0 or in_brk > 0.0 or absf(in_steer) > 0.0):
 		sleeping = false
 
@@ -394,6 +530,22 @@ func _physics_process(delta: float) -> void:
 	var hs := hv.length()
 	if hs > 0.4:
 		apply_central_force(-hv / hs * (0.38 * hs * hs + 110.0))
+
+# Behúzott kéziféknél az álló vagy lassan guruló autót megfogja: a talajjal párhuzamos
+# sebességét és a függőleges tengely körüli elfordulását (pl. ha nekimész) visszafogja.
+# A rugózást nem zavarja (a függőleges mozgáshoz nem nyúl). Felső korlát: kb. a hátsó
+# kerekek tapadása, így egy nagyobb ütközés (vagy kézifékkel gázadás) még elmozdíthatja.
+func _kezifek_tart(delta: float) -> void:
+	var up := global_basis.y.normalized()
+	var v := linear_velocity
+	var hv := v - up * up.dot(v)
+	if hv.length() < 1.5:
+		var f := (-hv * mass / delta * 0.6).limit_length(mass * 9.8 * 0.8)
+		apply_central_force(f)
+	var wy := up.dot(angular_velocity)
+	if absf(wy) < 1.0:
+		var tq := clampf(-wy * 1100.0 / delta * 0.6, -6000.0, 6000.0)
+		apply_torque(up * tq)
 
 # ---------------------------------------------------------------- mozgó részek
 
@@ -412,18 +564,26 @@ func _animate(delta: float) -> void:
 		cur = lerpf(cur, ka, clampf(delta * 14.0, 0.0, 1.0))
 		_key_pivot.set_meta("a", cur)
 		_key_pivot.basis = _key_base * Basis(Vector3(0, 0, 1), cur)
-	var on := key_pos >= 1
+	if _kf_pivot:
+		_kf_szog = move_toward(_kf_szog, KF_FENT if handbrake else KF_LENT, delta * 110.0)
+		_kf_pivot.rotation_degrees.x = _kf_szog
+	var on := key_pos >= 1 and motor.villany_van()
 	var k := clampf(delta * 6.0, 0.0, 1.0)
 	_gauge.spd = lerpf(_gauge.spd, absf(speed_ms) * 3.6 if on else 0.0, k)
 	_gauge.rpm = lerpf(_gauge.rpm, rpm if on else 0.0, k * 1.5)
-	_gauge.fuel = lerpf(_gauge.fuel, fuel if on else 0.0, delta * 0.8)
+	_gauge.fuel = lerpf(_gauge.fuel, motor.benzin / Motorallapot.TANK_L if on else 0.0, delta * 0.8)
 	_gauge.temp = lerpf(_gauge.temp, clampf((coolant - 40.0) / 80.0, 0.0, 1.0) if on else 0.0, delta * 0.8)
 	_set_needles()
+	if not _lamps.is_empty():
+		var akku_lampa := on and (not engine_on or not motor.tolt())
+		(_lamps["akku"] as StandardMaterial3D).emission_energy_multiplier = 2.5 if akku_lampa else 0.0
+		(_lamps["benzin"] as StandardMaterial3D).emission_energy_multiplier = 2.5 if on and motor.benzin < 5.0 else 0.0
+		(_lamps["kezifek"] as StandardMaterial3D).emission_energy_multiplier = 2.5 if on and handbrake else 0.0
 
 func _set_needles() -> void:
 	if _needles.is_empty():
 		return
-	var lit := 0.6 if key_pos >= 1 else 0.0
+	var lit := 0.6 if key_pos >= 1 and motor.villany_van() else 0.0
 	var a := {"spd": 225.0 - 270.0 * clampf(_gauge.spd / 180.0, 0.0, 1.0),
 		"rpm": 225.0 - 270.0 * clampf(_gauge.rpm / 8000.0, 0.0, 1.0),
 		"fuel": 232.0 - 104.0 * clampf(_gauge.fuel, 0.0, 1.0),
@@ -445,23 +605,35 @@ func _fill_audio() -> void:
 	var f := maxf(rpm, 1.0) / 60.0 * 2.0          # 4 hengeres négyütemű: fordulatonként 2 gyújtás
 	var amp := 0.0
 	if engine_on:
-		amp = 0.22 + 0.35 * _snd_gas + 0.15 * clampf(rpm / 6000.0, 0.0, 1.0)
-	var crank := key_pos == 2 and not engine_on
+		amp = (0.22 + 0.35 * _snd_gas + 0.15 * clampf(rpm / 6000.0, 0.0, 1.0)) * (0.35 + 0.65 * _cut)
+	var crank := key_pos == 2 and not engine_on and _cranking()
+	# gyenge akku: az önindító relé csak kattog, a motor nem fordul
+	var katt := key_pos == 2 and not engine_on and not crank and motor.villany_van() and motor.van("onindito")
+	var hengerek := motor.mukodo_hengerek()
 	var buf := PackedVector2Array()
 	buf.resize(n)
 	for i in range(n):
 		var s := 0.0
 		if amp > 0.0:
+			var regi := _ph
 			_ph = fmod(_ph + f / MIX_RATE, 1.0)
+			if _ph < regi:
+				_cyl = (_cyl + 1) % 4                  # következő henger gyújt
 			var t := _ph * TAU
 			s = 0.55 * sin(t) + 0.30 * sin(2.0 * t + 0.6) + 0.18 * sin(3.0 * t + 1.1) + 0.10 * sin(5.0 * t)
 			s += (0.35 if _ph < 0.12 else 0.0) + _rng.randf_range(-0.12, 0.12) * (0.4 + _snd_gas)
 			s *= amp
+			if _cyl >= hengerek:
+				s *= 0.25                            # ez a henger nem gyújt (hiányzó gyertya)
 		if crank:
 			_ph2 = fmod(_ph2 + 9.0 / MIX_RATE, 1.0)
 			var whine := sin(_ph * TAU)
 			_ph = fmod(_ph + 190.0 / MIX_RATE, 1.0)
 			s += (0.25 * whine + _rng.randf_range(-0.1, 0.1)) * (0.55 + 0.45 * sin(_ph2 * TAU))
+		if katt:
+			_ph3 = fmod(_ph3 + 6.0 / MIX_RATE, 1.0)
+			if _ph3 < 0.012:
+				s += _rng.randf_range(-0.6, 0.6) * (1.0 - _ph3 / 0.012)
 		buf[i] = Vector2(s, s) * 0.5
 	_pb.push_buffer(buf)
 
@@ -469,10 +641,10 @@ func _fill_audio() -> void:
 
 func hud_text() -> String:
 	var ks: String = ["KI", "GYÚJTÁS", "INDÍTÁS..."][key_pos]
-	var motor := "jár" if engine_on else "áll"
+	var mot := "jár" if engine_on else "áll"
 	var g := "R" if gear < 0 else str(gear)
-	var t := "Kulcs: %s   Motor: %s   %d km/h   %d /perc   Fokozat: %s" % [ks, motor, roundi(absf(speed_ms) * 3.6), roundi(rpm), g]
+	var t := "Kulcs: %s   Motor: %s   %d km/h   %d /perc   Fokozat: %s   Benzin: %.1f l   Akku: %.1f V" % [ks, mot, roundi(absf(speed_ms) * 3.6), roundi(rpm), g, motor.benzin, motor.feszultseg(engine_on)]
 	if handbrake:
-		t += "   (KÉZIFÉK)"
-	t += "\n[F] gyújtás, tartsd: indítás   [G] leállítás   [W] gáz   [S] fék / hátramenet   [A][D] kormány   [SPACE] kézifék"
+		t += "   (KÉZIFÉK BEHÚZVA)"
+	t += "\n[F] gyújtás, tartsd: indítás   [G] leállítás   [W] gáz   [S] fék / hátramenet   [A][D] kormány   [SPACE] kézifék be/ki"
 	return t

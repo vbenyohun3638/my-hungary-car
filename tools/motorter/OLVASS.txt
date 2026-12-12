@@ -1,0 +1,8 @@
+Motortér generátor (models/motorter/motorter.glb).
+Saját, kódból épített motortér: belső sárvédőfalak rugótoronnyal, felső perem a sárvédő alatt,
+fekete kerékjárati ív és bélés, hűtőtartó keret. Nincs benne külső modell.
+Python venv: trimesh, numpy, manifold3d
+  python build.py <projekt_mappa>
+A glb két mesh-e: motorter__festek (karosszériaszín) és motorter__alvazvedo (fekete); az anyagot a
+scripts/motorter.gd adja. A régi szkennes változat (motorter_szin.jpg) már nincs használva.
+Ventilátor: tools/alkatresz/build_ventilator.py <dual-flow_radiator_zip_mappa> <projekt_mappa>
