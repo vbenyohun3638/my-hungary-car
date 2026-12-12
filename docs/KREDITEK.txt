@@ -5,3 +5,28 @@ This work is based on "Old Chevrolet Geo Metro" (https://sketchfab.com/3d-models
 
 Változtatások: fehérre festve, átméretezve, átlátszó üvegek, az ajtók, a motorháztető és a csomagtérajtó külön nyitható részekre bontva, rendszámok (kitalált), saját beltér és motortér hozzáadva.
 A beltér, a motortér és a mechanika saját készítésű (a korábbi Swift modellből).
+
+A motor (models/motor/motor.glb):
+This work is based on "Toyota 1ZZ-FE – Complete Engine Block – 3D Scan" (https://sketchfab.com/3d-models/toyota-1zz-fe-complete-engine-block-3d-scan-0746cac279b24dea90e3bc952e8d0614) by SYBA garage (https://sketchfab.com/sylvester.bartos) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+This work is based on "Inline-4 Engine Modelling & Rigging Study" (https://sketchfab.com/3d-models/inline-4-engine-modelling-rigging-study-652cf3def1ae40b7a6e546e62ed19778) by s1d.fx0 (https://sketchfab.com/s1d.fx0) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+Változtatások: a scan 0,9-es méretarányra kicsinyítve, a játékhoz egyszerűsítve, külön alkatrészekre vágva (blokk, hengerfej, szelepfedél, vezérlésfedél, olajteknő, lendkerék, ékszíjtárcsák, vízpumpa, olajszűrő), a vágásoknál zárólapokkal és belső részekkel kiegészítve. A Rigging Study főtengelye, hajtókarjai és dugattyúi a scan furataihoz méretezve. A többi alkatrész (vezérmű, lánc, szelephimba, generátor, szíj, karburátor, leömlő, benzinszivattyú, csapágyak, tömítés, motorlemez, kuplung, váltó, hajtómű, önindító) saját készítésű.
+
+Akkumulátor (models/akku/akku.glb):
+This work is based on "Car Battery" (https://sketchfab.com/3d-models/car-battery-728462a4f3f744008bd2c702604bb95c) by NatharaQuetzl (https://sketchfab.com/NatharaQuetzl) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Változtatások: méretezve és elforgatva; az eredeti márkacímke helyett saját, kitalált címke (BALATON), kisebb textúrák.
+
+Hűtő (models/huto/huto.glb):
+This work is based on "Car radiator" (https://sketchfab.com/3d-models/car-radiator-7694147996f54ee28d58d81566440b8e) by flow3d (https://sketchfab.com/flow3d) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Változtatások: átméretezve az autó hűtőhelyéhez, kisebb textúra.
+
+Felfüggesztés (models/felfuggesztes/felfuggesztes.glb):
+This work is based on "Suzuki Cappuccino Front Subframe" (https://sketchfab.com/3d-models/suzuki-cappuccino-front-subframe-19e5eff6ba6a48b2b4476bcb0808f052) by Williamdavies (https://sketchfab.com/Williamdavies) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+This work is based on "MACHPERSON SUSPENSION (STRUD)" (https://sketchfab.com/3d-models/machperson-suspension-strud-bd202ee134454402bf398ca906c8e2f5) by VR DESIGNER (https://sketchfab.com/vr.designer_09) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+This work is based on "COIL SPRING" (https://sketchfab.com/3d-models/coil-spring-3bf2215ce5f34e83a966c780393956fc) by VR DESIGNER (https://sketchfab.com/vr.designer_09) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+This work is based on "Low Poly Brakes" (https://sketchfab.com/3d-models/low-poly-brakes-08c70a12956f4775bd67de898be343aa) by themodel_finder (https://sketchfab.com/themodel_finder) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Változtatások: a Cappuccino-szkenn külön alkatrészekre vágva (segédkeret a kormányművel, alsó lengőkarok, csonkállványok, kormányösszekötő rudak; a felső lengőkarok, a stabilizátor, a tornyok és a tárcsák kimaradtak), ritkítva, simítva, tiszta festett / öntöttvas színekkel (a textúra fényessége csak árnyalásként), a motor alá illesztve. A gólyaláb-modell részekre bontva (gólyaláb, rugó, lengéscsillapító toronnyal), átméretezve és 15°-kal megdöntve. A rugó és a dobfék átméretezve, átszínezve. A hátsó hosszlengőkar és a hátsó lengéscsillapító saját készítésű. (A korábbi változatban használt "Shock absorber" modell már nincs benne.)
+
+Hűtőventilátor (models/huto/ventilator.glb):
+This work is based on "Dual-flow Radiator" (https://sketchfab.com/3d-models/dual-flow-radiator-c636a988e9974ba28b2a4beb6679f589) by Steven Samuel (https://sketchfab.com/spsvision) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Változtatások: csak az elektromos ventilátor (lapátok és keret) van felhasználva, 36 cm átmérőre kicsinyítve, feketére színezve, a meglévő hűtőre szerelve.

@@ -9,8 +9,19 @@ var base_y := 0.0        # alap elforgatás (fok), csak az "y" tengelynél
 var open_angle := -100.0 # ennyivel fordul el nyitáskor (fok)
 var label := "Ajtó"
 var _tween: Tween
+var resz_slot = null     # CarSlot, ha maga az ajtó/tető leszerelhető alkatrész (karosszeria.gd)
+
+# le van-e szerelve a hozzá tartozó alkatrész (akkor nincs mit nyitni)
+func ures() -> bool:
+	return resz_slot != null and resz_slot.mounted == null
+
+# a leszerelhető ajtó kicsavarva, levehető
+func leveheto() -> bool:
+	return resz_slot != null and resz_slot.mounted != null and resz_slot.kint_db() == 0
 
 func toggle() -> void:
+	if ures():
+		return
 	is_open = not is_open
 	if _tween:
 		_tween.kill()

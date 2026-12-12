@@ -1,0 +1,5 @@
+Felfüggesztés generátor (models/felfuggesztes/felfuggesztes.glb + scripts/felfuggesztes_adatok.gd)
+  python build.py <forrás mappa> <projekt mappa>
+A forrás mappában a Sketchfab zipek kicsomagolva, mappánként: suzuki_cappuccino_front_subframe,
+machperson_suspension_strud, coil_spring, low_poly_brakes (mind CC-BY-4.0).
+Csomagok: trimesh numpy scipy pillow fast-simplification

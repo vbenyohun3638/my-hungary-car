@@ -9,6 +9,12 @@ extends Node3D
 #   Földút:   z 30..57 a Balatonig, stég a vízbe
 
 const CAR_ORIGIN := Vector3(14, 0, 4)
+# szerelőakna a garázsban, az autó alatt: x, z határai és a mélysége
+const AKNA_X0 := 13.55
+const AKNA_X1 := 14.45
+const AKNA_Z0 := 0.2
+const AKNA_Z1 := 6.4
+const AKNA_MELY := 1.6
 
 const CREAM := Color(0.96, 0.93, 0.86)
 const BROWN := Color(0.40, 0.22, 0.10)
@@ -38,6 +44,25 @@ func _ready() -> void:
 	add_child(player)
 
 	_start_nature_ambience()
+
+	# fejlesztői menü [N]: a motor összerakása egy gombnyomással (dev_menu.gd)
+	var dm := FejlesztoMenu.new()
+	dm.name = "FejlesztoMenu"
+	add_child(dm)
+	# mint a My Summer Carban: a motor szétszedve, a részei a polcon várnak
+	_motor_a_polcra.call_deferred()
+
+func _motor_a_polcra() -> void:
+	var polc := get_node_or_null("MotorPolc")
+	for car in get_tree().get_nodes_in_group("jarmu"):
+		if polc != null and car.szereles != null:
+			car.szereles.szetszed(polc)
+		# a felfüggesztés is szétszedve: az elemei a padlón, a 4 kerék a nyugati falnál (az autó bakokon)
+		if car.szereles != null and car.szereles.felf != null:
+			car.szereles.felf.szetszed()
+		# az ajtók, a motorháztető, a csomagtérajtó és a beltér is leszerelve: a nyugati falnál
+		if car.szereles != null and car.szereles.karo != null:
+			car.szereles.karo.szetszed()
 
 # =====================================================================
 #  Segédek
@@ -594,8 +619,10 @@ func _build_environment() -> void:
 
 func _build_ground() -> void:
 	# fű: z -150..52, homok: z 52..57.5 (a teteje y=0)
-	var g := _box(Vector3(0, -0.5, -49), Vector3(300, 1, 202), GRASS)
-	(g.get_child(0) as MeshInstance3D).material_override = _texmat("fu", Color(0.29, 0.43, 0.18), 0.22, 0.95)
+	# (a garázs szerelőaknájánál lyukas: négy darabból áll)
+	for r in _lyukas_teglalap(-150.0, 150.0, -150.0, 52.0):
+		var g := _box(Vector3((r[0] + r[1]) / 2.0, -0.5, (r[2] + r[3]) / 2.0), Vector3(r[1] - r[0], 1, r[3] - r[2]), GRASS)
+		(g.get_child(0) as MeshInstance3D).material_override = _texmat("fu", Color(0.29, 0.43, 0.18), 0.22, 0.95)
 	var sand := _box(Vector3(0, -0.5, 54.75), Vector3(300, 1, 5.5), SAND)
 	(sand.get_child(0) as MeshInstance3D).material_override = _texmat("kavics", SAND, 0.6, 0.95)
 	# lejtős homokos meder a vízbe
@@ -616,8 +643,10 @@ func _build_ground() -> void:
 
 func _build_garage() -> void:
 	var g := Color(0.93, 0.90, 0.78)
-	var fl := _box(Vector3(14, -0.02, 4), Vector3(8.3, 0.1, 8.3), Color(0.5, 0.5, 0.5))
-	(fl.get_child(0) as MeshInstance3D).material_override = _texmat("kavics", Color(0.72, 0.72, 0.72), 0.5, 0.9)
+	for r in _lyukas_teglalap(9.85, 18.15, -0.15, 8.15):
+		var fl := _box(Vector3((r[0] + r[1]) / 2.0, -0.02, (r[2] + r[3]) / 2.0), Vector3(r[1] - r[0], 0.1, r[3] - r[2]), Color(0.5, 0.5, 0.5))
+		(fl.get_child(0) as MeshInstance3D).material_override = _texmat("kavics", Color(0.72, 0.72, 0.72), 0.5, 0.9)
+	_build_akna()
 	_wall_full("x", 0.0, 9.85, 18.15, [[13.0, 15.0, 1.2, 2.2]], [], g)
 	_wall("x", 8.0, 9.85, 18.15, [{"a0": 12.0, "a1": 16.0, "y0": 0.0, "y1": 2.6}], g)
 	_wall("z", 10.0, 0.15, 7.85, [], g)
@@ -632,8 +661,8 @@ func _build_garage() -> void:
 	for fz in [2.5, 5.5]:
 		_mb(Vector3(14, 2.94, fz), Vector3(1.3, 0.06, 0.12), _matx(Color(0.85, 0.85, 0.87), 0.5))
 		_mb(Vector3(14, 2.90, fz), Vector3(1.2, 0.03, 0.05), _matx(Color(0.95, 0.98, 1.0), 0.3, 0.0, 3.0))
-	# olajfolt a padlón
-	_mc(Vector3(14.1, 0.036, 2.7), 0.45, 0.45, 0.003, _matx(Color(0.12, 0.12, 0.12, 0.6), 0.2), false, Vector3.ZERO, null, 20)
+	# olajfolt a padlón (az akna mellett)
+	_mc(Vector3(14.95, 0.036, 2.9), 0.4, 0.4, 0.003, _matx(Color(0.12, 0.12, 0.12, 0.6), 0.2), false, Vector3.ZERO, null, 20)
 
 	var steel := _matx(Color(0.30, 0.36, 0.44), 0.45, 0.6)
 	var plate := _matx(Color(0.55, 0.57, 0.6), 0.35, 0.8)
@@ -654,10 +683,6 @@ func _build_garage() -> void:
 	for k in range(4):
 		_mb(Vector3(17.195, 0.27 + k * 0.13, 1.7), Vector3(0.01, 0.1, 0.74), _matx(Color(0.68, 0.1, 0.08), 0.45, 0.4))
 		_mb(Vector3(17.185, 0.27 + k * 0.13, 1.7), Vector3(0.012, 0.015, 0.3), _matx(Color(0.8, 0.8, 0.82), 0.3, 0.9))
-	# satu
-	_mb(Vector3(17.25, 0.96, 3.9), Vector3(0.18, 0.1, 0.14), steel)
-	_mb(Vector3(17.13, 0.98, 3.9), Vector3(0.06, 0.12, 0.16), steel)
-	_mc(Vector3(17.05, 0.96, 3.9), 0.01, 0.01, 0.2, plate, false, Vector3(0, 0, 90))
 	# szerszámfal (lyuggatott tábla) szerszámokkal
 	_mb(Vector3(17.835, 1.5, 2.8), Vector3(0.02, 0.9, 3.0), _matx(Color(0.62, 0.48, 0.3), 0.8))
 	_rng.seed = 7
@@ -671,11 +696,29 @@ func _build_garage() -> void:
 		_mb(Vector3(17.81, 1.08, tz), Vector3(0.008, 0.14, 0.008), tools_m)
 	_mb(Vector3(17.81, 1.25, 3.6), Vector3(0.03, 0.3, 0.03), _matx(Color(0.5, 0.35, 0.2), 0.7))     # kalapács
 	_mb(Vector3(17.81, 1.4, 3.6), Vector3(0.05, 0.05, 0.12), steel)
-	# kanna, rongy a padon
-	_mc(Vector3(17.6, 1.02, 4.2), 0.07, 0.07, 0.24, _matx(Color(0.9, 0.7, 0.1), 0.4))
-	_mb(Vector3(17.5, 0.92, 2.2), Vector3(0.3, 0.02, 0.25), _matx(Color(0.8, 0.25, 0.2), 0.95))
-	for mz in [2.2, 2.9, 3.5]:
-		_marker(markers, Vector3(17.45, 0.92, mz))
+	# a pad bal oldalán és közepén a műszerfal és a kormány (karosszeria.gd: szetszed),
+	# a jobb végén a szerszámkoffer a racsnis kulcsokkal és a gyertyakulccsal (toolbox.gd, felvehető)
+	var koffer := Szerszamkoffer.new()
+	koffer.name = "Szerszamkoffer"
+	koffer.position = Vector3(17.45, 0.91, 3.95)
+	add_child(koffer)
+
+	# --- alkatrészpolc a keleti falnál, a munkapad mellett: a motor részei (parts_shelf.gd) ---
+	var mpolc := Alkatreszpolc.new()
+	mpolc.name = "MotorPolc"
+	add_child(mpolc)
+	# --- piros motoremelő (engine_hoist.gd) a délnyugati sarokban, a gém az autó felé ---
+	var emelo := Motoremelo.new()
+	emelo.name = "Motoremelo"
+	emelo.position = Vector3(10.75, 0.0, 7.25)
+	emelo.rotation_degrees.y = -90.0
+	add_child(emelo)
+	# --- krokodilemelő (floor_jack.gd) a keleti oldalon, a nyereg az autó felé ---
+	var jack := Krokodilemelo.new()
+	jack.name = "Krokodilemelo"
+	jack.position = Vector3(15.7, 0.03, 6.7)
+	jack.rotation_degrees.y = 90.0
+	add_child(jack)
 
 	# --- fém polcrendszerek a hátsó falnál (ide kerülnek majd az alkatrészek) ---
 	for ux in [15.95, 17.2]:
@@ -696,23 +739,84 @@ func _build_garage() -> void:
 	_mc(Vector3(15.95, 0.26, 0.4), 0.28, 0.28, 0.18, _matx(Color(0.08, 0.08, 0.08), 0.85))
 	_mc(Vector3(15.95, 0.26, 0.4), 0.16, 0.16, 0.19, _matx(Color(0.55, 0.56, 0.58), 0.4, 0.7))
 
-	# --- nyugati fal: gumik, kannák, olajos hordó, emelő, seprű ---
-	for k in range(4):
-		_mc(Vector3(10.55, 0.12 + k * 0.19, 1.0), 0.3, 0.3, 0.18, _matx(Color(0.07, 0.07, 0.07), 0.85), k == 0)
-		_mc(Vector3(10.55, 0.12 + k * 0.19, 1.0), 0.17, 0.17, 0.185, _matx(Color(0.15, 0.15, 0.15), 0.6))
-	_col_cyl(Vector3(10.55, 0.4, 1.0), 0.3, 0.8)
-	for k in range(2):
-		_mb(Vector3(10.35, 0.24, 2.1 + k * 0.4), Vector3(0.18, 0.45, 0.32), _matx(Color(0.75, 0.1, 0.08), 0.4), true)
-		_mc(Vector3(10.35, 0.5, 2.18 + k * 0.4), 0.025, 0.025, 0.06, _matx(Color(0.1, 0.1, 0.1), 0.5))
-	_mc(Vector3(10.5, 0.45, 6.4), 0.28, 0.28, 0.88, _matx(Color(0.15, 0.3, 0.6), 0.45, 0.5), true)
-	_mc(Vector3(10.5, 0.9, 6.4), 0.27, 0.27, 0.02, _matx(Color(0.12, 0.25, 0.5), 0.45, 0.5))
-	_mb(Vector3(11.0, 0.1, 7.2), Vector3(0.3, 0.14, 0.6), _matx(Color(0.8, 0.15, 0.1), 0.4, 0.3), true)
-	_mc(Vector3(11.0, 0.35, 7.6), 0.015, 0.015, 0.8, steel, false, Vector3(-60, 0, 0))
-	_mc(Vector3(10.25, 0.75, 4.2), 0.012, 0.012, 1.4, _matx(Color(0.55, 0.4, 0.2), 0.7), false, Vector3(0, 0, -12))
-	_mb(Vector3(10.42, 0.08, 4.2), Vector3(0.08, 0.12, 0.3), _matx(Color(0.3, 0.25, 0.15), 0.9), false, Vector3(0, 0, -12))
+	# --- a déli fal keleti végén, a kapu mellett: kannák, seprű (a nyugati falnál a leszerelt lemezek
+	#     állnak, karosszeria.gd; a gumik helyén az autó 4 igazi kereke, felfuggesztes.gd) ---
+	# az egyik kanna felvehető, benzinnel teli (fuel_can.gd), a másik dísz
+	var kanna := Benzinkanna.new()
+	kanna.name = "Benzinkanna"
+	kanna.position = Vector3(16.35, 0.235, 7.6)
+	add_child(kanna)
+	_mb(Vector3(16.75, 0.24, 7.6), Vector3(0.18, 0.45, 0.32), _matx(Color(0.75, 0.1, 0.08), 0.4), true)
+	_mc(Vector3(16.75, 0.5, 7.68), 0.025, 0.025, 0.06, _matx(Color(0.1, 0.1, 0.1), 0.5))
+	_mc(Vector3(17.15, 0.75, 7.68), 0.012, 0.012, 1.4, _matx(Color(0.55, 0.4, 0.2), 0.7), false, Vector3(12, 0, 0))
+	_mb(Vector3(17.15, 0.08, 7.51), Vector3(0.3, 0.12, 0.08), _matx(Color(0.3, 0.25, 0.15), 0.9), false, Vector3(12, 0, 0))
 	# poszter, naptár
 	_mb(Vector3(10.16, 1.7, 3.0), Vector3(0.01, 0.6, 0.45), _matx(Color(0.85, 0.82, 0.75), 0.8))
 	_mb(Vector3(10.17, 1.82, 3.0), Vector3(0.01, 0.28, 0.38), _matx(Color(0.2, 0.45, 0.7), 0.6))
+
+# egy téglalap négy darabban, a szerelőakna helyén lyukkal: [[x0, x1, z0, z1], ...]
+func _lyukas_teglalap(x0: float, x1: float, z0: float, z1: float) -> Array:
+	return [[x0, x1, z0, AKNA_Z0], [x0, x1, AKNA_Z1, z1], [x0, AKNA_X0, AKNA_Z0, AKNA_Z1], [AKNA_X1, x1, AKNA_Z0, AKNA_Z1]]
+
+# szerelőakna az autó alatt: betonfal, lépcső az északi végén, acél peremszegély, lámpa
+func _build_akna() -> void:
+	var beton := _texmat("kavics", Color(0.6, 0.6, 0.58), 0.7, 0.95)
+	var sarga := _matx(Color(0.85, 0.65, 0.1), 0.5, 0.3)
+	var acel := _matx(Color(0.32, 0.33, 0.35), 0.45, 0.7)
+	var cx := (AKNA_X0 + AKNA_X1) / 2.0
+	var cz := (AKNA_Z0 + AKNA_Z1) / 2.0
+	var w := AKNA_X1 - AKNA_X0
+	var l := AKNA_Z1 - AKNA_Z0
+	var h := AKNA_MELY + 0.03
+	var fal := 0.08
+	# alj és falak (a falak az akna szélén belül)
+	_mb(Vector3(cx, -AKNA_MELY - 0.05, cz), Vector3(w, 0.1, l), beton, true)
+	_mb(Vector3(AKNA_X0 + fal / 2.0, 0.03 - h / 2.0, cz), Vector3(fal, h, l), beton, true)
+	_mb(Vector3(AKNA_X1 - fal / 2.0, 0.03 - h / 2.0, cz), Vector3(fal, h, l), beton, true)
+	_mb(Vector3(cx, 0.03 - h / 2.0, AKNA_Z0 + fal / 2.0), Vector3(w, h, fal), beton, true)
+	_mb(Vector3(cx, 0.03 - h / 2.0, AKNA_Z1 - fal / 2.0), Vector3(w, h, fal), beton, true)
+	# lépcső az északi végén, az autó hátulja előtt (7 fok, hogy lent legyél, mire az autó alá érsz).
+	# A járható felülete egy rejtett rámpa, mert a játékos (CharacterBody3D) magától nem lép fel a fokokra.
+	var fokok := 7
+	var emel := AKNA_MELY / fokok
+	var mely := 0.21
+	var zl := AKNA_Z0 + fal
+	for i in range(fokok):
+		var teto := -emel * (i + 1)
+		var z0 := zl + i * mely
+		var hh := teto + AKNA_MELY
+		if hh > 0.001:
+			_mb(Vector3(cx, -AKNA_MELY + hh / 2.0, z0 + mely / 2.0), Vector3(w - 2 * fal, hh, mely), beton)
+		_mb(Vector3(cx, teto + 0.004, z0 + 0.03), Vector3(w - 2 * fal, 0.008, 0.05), sarga)    # sárga élcsík
+	var ramp := StaticBody3D.new()
+	var rcs := CollisionShape3D.new()
+	var rsh := ConvexPolygonShape3D.new()
+	var zv := zl + fokok * mely
+	var xa := AKNA_X0 + fal
+	var xb := AKNA_X1 - fal
+	rsh.points = PackedVector3Array([Vector3(xa, 0.03, zl), Vector3(xb, 0.03, zl), Vector3(xa, -AKNA_MELY, zv),
+		Vector3(xb, -AKNA_MELY, zv), Vector3(xa, -AKNA_MELY, zl), Vector3(xb, -AKNA_MELY, zl)])
+	rcs.shape = rsh
+	ramp.add_child(rcs)
+	add_child(ramp)
+	# acél peremszegély (L-profil) a két hosszanti szélen, sárga-fekete figyelmeztető csíkkal
+	for x in [AKNA_X0, AKNA_X1]:
+		var kifele := -1.0 if x == AKNA_X0 else 1.0
+		_mb(Vector3(x - kifele * 0.01, 0.0, cz), Vector3(0.02, 0.07, l), acel)
+		_mb(Vector3(x + kifele * 0.04, 0.034, cz), Vector3(0.1, 0.006, l), acel)
+		for k in range(int(l / 0.3)):
+			_mb(Vector3(x + kifele * 0.04, 0.038, AKNA_Z0 + 0.15 + k * 0.3), Vector3(0.09, 0.003, 0.13), sarga)
+	# lámpa a déli falon, az autó alatt
+	_mb(Vector3(cx, -0.45, AKNA_Z1 - fal - 0.03), Vector3(0.22, 0.08, 0.05), _matx(Color(0.95, 0.95, 0.9), 0.3, 0.0, 2.5))
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(cx, -0.55, AKNA_Z1 - 0.4)
+	lamp.light_energy = 1.2
+	lamp.omni_range = 5.5
+	lamp.light_color = Color(1.0, 0.95, 0.85)
+	add_child(lamp)
+	# olajfolt és egy olajos tálca az akna alján
+	_mc(Vector3(cx, -AKNA_MELY + 0.003, 3.6), 0.3, 0.3, 0.003, _matx(Color(0.08, 0.08, 0.08, 0.7), 0.15), false, Vector3.ZERO, null, 20)
+	_mb(Vector3(cx - 0.12, -AKNA_MELY + 0.04, 4.8), Vector3(0.4, 0.07, 0.3), _matx(Color(0.15, 0.15, 0.16), 0.5, 0.5))
 
 func _marker(parent: Node3D, pos: Vector3) -> void:
 	var m := Marker3D.new()
@@ -1768,7 +1872,7 @@ func _build_lake() -> void:
 	wm.metallic = 0.2
 	pm.material = wm
 	water.mesh = pm
-	water.position = Vector3(0, -0.35, 1500)
+	water.position = Vector3(0, -0.35, 1550)      # az északi széle z=50-nél, a part homokja alatt (ne látsszon a garázs aknájában)
 	add_child(water)
 
 	# távoli hegyek a túlparton
@@ -1833,6 +1937,8 @@ func _build_reeds() -> void:
 # =====================================================================
 #  Az autó a garázsban (auto.glb)
 #  Karosszéria: "Old Chevrolet Geo Metro" by Vintar, CC-BY-4.0
+#  Hűtőventilátor: "Dual-flow Radiator" by Steven Samuel, CC-BY-4.0
+#  https://sketchfab.com/3d-models/dual-flow-radiator-c636a988e9974ba28b2a4beb6679f589
 #  https://sketchfab.com/3d-models/old-chevrolet-geo-metro-90c79ddc7c09406bb1be18858624d2c7
 #  (fehérre festve, átméretezve, nyitható részekre bontva; beltér és motortér a saját Swiftből)
 #  A korábbi saját ötajtós Swift a swift.glb-ben megmaradt.
@@ -1896,6 +2002,9 @@ func _spawn_swift() -> void:
 	scs.shape = sbs
 	seat.add_child(scs)
 	car.add_child(seat)
+	# ajtók, motorháztető, csomagtérajtó, kormány, műszerfal, ülések: leszerelhetők (karosszeria.gd)
+	if car.szereles != null:
+		car.szereles.karosszeria_epit(model)
 	car.add_own_exceptions()
 
 # A karosszérialemez (külső és belső oldala) nem vet árnyékot; helyette egy kicsit beljebb
@@ -1958,4 +2067,3 @@ func _start_nature_ambience() -> void:
 	audio_player.volume_db = -12.0
 	add_child(audio_player)
 	audio_player.play()
-

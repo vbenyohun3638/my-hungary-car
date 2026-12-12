@@ -1,0 +1,5 @@
+Motorgenerátor (2026-12-11)
+A models/motor/motor.glb és a scripts/motor_adatok.gd ezekből készült (Python: trimesh, numpy, scipy,
+shapely, manifold3d, fast-simplification). Sorrend: seg.py (a Toyota 1ZZ-FE scan darabolása) ->
+outl.py (metszet-körvonalak a zárólapokhoz) -> build.py <kimeneti mappa>.
+A bemenetek (a 3D scan és az Inline-4 Rigging Study gltf) útvonalai a fájlok elején vannak.
