@@ -14,7 +14,7 @@ func set_felszerelve(v: bool) -> void:
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = v
 	collision_layer = 2 if v else 1
-	collision_mask = 0 if v else 1
+	collision_mask = 0 if v else 5      # 1 = világ, 4 = az autó ajtói, motorháztetője (Jarmu.SAJAT_RETEG)
 	if fix_alak != null and laza_alak != null:
 		fix_alak.disabled = not v
 		laza_alak.disabled = v

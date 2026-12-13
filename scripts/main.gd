@@ -7,6 +7,8 @@ extends Node3D
 #   Garázs:   x 10..18, z 0..8  (kapu z=8-nál)
 #   Udvar:    x -16..26, z -12..30 (kerítés, kapu z=30-nál)
 #   Földút:   z 30..57 a Balatonig, stég a vízbe
+#   Pálya (palya.gd, falu.gd): a Balaton domborzattal, országút körben, földutak, szomszéd ház x 45..55,
+#   falu a déli parton (templom, benzinkút, kocsma)
 
 const CAR_ORIGIN := Vector3(14, 0, 4)
 # szerelőakna a garázsban, az autó alatt: x, z határai és a mélysége
@@ -27,13 +29,22 @@ const GRASS := Color(0.30, 0.55, 0.20)
 const SAND := Color(0.85, 0.78, 0.55)
 const GRAVEL := Color(0.68, 0.62, 0.50)
 
+var palya: Palya
+
 func _ready() -> void:
+	# a pálya útvonalai előre kellenek (a fű és a fák kikerülik az utakat)
+	palya = Palya.new()
+	palya.name = "Palya"
+	palya.m = self
+	add_child(palya)
+	palya.elokeszit()
 	_build_environment()
 	_build_ground()
 	_build_house()
 	_build_garage()
 	_build_yard()
 	_build_lake()
+	palya.epit()
 	if ResourceLoader.exists("res://models/auto/auto.glb") or ResourceLoader.exists("res://models/swift/swift.glb"):
 		_spawn_swift()
 	else:
@@ -618,24 +629,14 @@ func _build_environment() -> void:
 	add_child(sun)
 
 func _build_ground() -> void:
-	# fű: z -150..52, homok: z 52..57.5 (a teteje y=0)
-	# (a garázs szerelőaknájánál lyukas: négy darabból áll)
-	for r in _lyukas_teglalap(-150.0, 150.0, -150.0, 52.0):
-		var g := _box(Vector3((r[0] + r[1]) / 2.0, -0.5, (r[2] + r[3]) / 2.0), Vector3(r[1] - r[0], 1, r[3] - r[2]), GRASS)
-		(g.get_child(0) as MeshInstance3D).material_override = _texmat("fu", Color(0.29, 0.43, 0.18), 0.22, 0.95)
-	var sand := _box(Vector3(0, -0.5, 54.75), Vector3(300, 1, 5.5), SAND)
-	(sand.get_child(0) as MeshInstance3D).material_override = _texmat("kavics", SAND, 0.6, 0.95)
-	# lejtős homokos meder a vízbe
-	var ramp := _box(Vector3(0, -0.5, 61), Vector3(300, 0.4, 7), SAND)
-	ramp.rotation.x = 0.09
-	# mederfenék
-	_box(Vector3(0, -1.12, 77.25), Vector3(300, 1, 25.5), SAND)
+	# a talaj és a Balaton medre a palya.gd-ben (a garázs szerelőaknájánál lyukas)
+	palya.terep_epit(AKNA_X0, AKNA_X1, AKNA_Z0, AKNA_Z1)
 
-	# a pálya szélei (láthatatlan falak)
-	_barrier(Vector3(0, 2, -40.5), Vector3(120, 6, 1))
-	_barrier(Vector3(58.5, 2, 20), Vector3(1, 6, 120))
-	_barrier(Vector3(-58.5, 2, 20), Vector3(1, 6, 120))
-	_barrier(Vector3(0, 2, 78.5), Vector3(120, 6, 1))
+	# a pálya szélei (láthatatlan falak): nyugaton x -600, keleten x 990, északon z -425, délen z 480
+	_barrier(Vector3(195, 2, -425.5), Vector3(1592, 6, 1))
+	_barrier(Vector3(990.5, 2, 27.5), Vector3(1, 6, 907))
+	_barrier(Vector3(-600.5, 2, 27.5), Vector3(1, 6, 907))
+	_barrier(Vector3(195, 2, 480.5), Vector3(1592, 6, 1))
 
 # =====================================================================
 #  Garázs (külön épület az udvaron) – fém munkapad, polcok az alkatrészeknek
@@ -1188,6 +1189,8 @@ func _flower_bed(x0: float, x1: float, z0: float, z1: float, seed_: int) -> void
 
 # kizárt területek a fűszálakhoz (épületek, utak, ágyások)
 func _grass_free(x: float, z: float) -> bool:
+	if palya != null and palya.fu_tilos(x, z):
+		return false
 	var rects := [[-7.6, 7.6, -0.6, 9.8], [9.6, 18.4, -0.4, 8.4], [10.8, 17.2, 7.8, 16.2], [0.8, 14.2, 14.8, 17.2],
 		[-1.3, 1.3, 8.0, 30.5], [-1.7, 1.7, 30.0, 52.0], [-15.4, -6.2, 9.7, 20.4], [6.6, 9.4, 10.6, 13.4],
 		[-6.6, -2.4, 14.0, 17.2], [8.7, 9.9, 0.3, 7.5]]
@@ -1307,6 +1310,8 @@ func _build_yard() -> void:
 		var side := i % 3
 		var p := Vector3(r.randf_range(-45, -19), 0, r.randf_range(-35, 45)) if side == 0 else \
 			(Vector3(r.randf_range(29, 45), 0, r.randf_range(-35, 45)) if side == 1 else Vector3(r.randf_range(-40, 40), 0, r.randf_range(-38, -16)))
+		if palya != null and not palya.szabad(p.x, p.z, 2.5):
+			continue
 		_tree2(p, ["feny", "nyir", "dio", "feny", "alma"][i % 5], r.randf_range(1.0, 1.4), 300 + i)
 
 	# bokrok, sövény
@@ -1862,23 +1867,13 @@ func _furnish_porch() -> void:
 
 func _build_lake() -> void:
 	# víz
-	var water := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(3000, 3000)
 	var wm := StandardMaterial3D.new()
 	wm.albedo_color = Color(0.1, 0.55, 0.7, 0.8)
 	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	wm.roughness = 0.08
 	wm.metallic = 0.2
-	pm.material = wm
-	water.mesh = pm
-	water.position = Vector3(0, -0.35, 1550)      # az északi széle z=50-nél, a part homokja alatt (ne látsszon a garázs aknájában)
-	add_child(water)
-
-	# távoli hegyek a túlparton
-	for i in range(5):
-		var h := 40.0 + float(i % 3) * 30.0
-		_deco(Vector3(-1200.0 + i * 500.0, h / 2.0 - 0.35, 1400), Vector3(700, h, 120), Color(0.4, 0.5, 0.6))
+	# a víz a Balaton alakjában (palya.gd), csak a tó fölött
+	palya.viz_epit(wm)
 
 	# stég
 	_box(Vector3(0, 0.03, 66), Vector3(1.8, 0.1, 20), Color(0.5, 0.38, 0.25))

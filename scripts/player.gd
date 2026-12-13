@@ -59,6 +59,7 @@ func _ready() -> void:
 	cap.height = 1.8
 	col.shape = cap
 	add_child(col)
+	collision_mask = 5      # 1 = világ, 4 = az autó ajtói, motorháztetője, ülése (Jarmu.SAJAT_RETEG)
 
 	head = Node3D.new()
 	head.position = Vector3(0, HEAD_STAND, 0)
@@ -73,7 +74,7 @@ func _ready() -> void:
 	ray.target_position = Vector3(0, 0, -3.0)
 	ray.collide_with_areas = true
 	ray.collide_with_bodies = true
-	ray.collision_mask = 3   # 1 = világ/alkatrész, 2 = szerelési helyek
+	ray.collision_mask = 7   # 1 = világ/alkatrész, 2 = szerelési helyek, 4 = az autó ajtói/ülése (Jarmu.SAJAT_RETEG)
 	ray.add_exception(self)
 	head.add_child(ray)
 
@@ -173,8 +174,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		var em = _celzett_emelo()
 		if em != null and held == null:
 			em.emel(d * 2.5)
-		elif szerelo and not (_celpont() is Csavar) and not held:
-			_meret_valt(d)
 		elif held and not (held is Benzinkanna):
 			# görgő: elforgatás függőleges tengely körül, SHIFT + görgő: billentés
 			var ax := Vector3.RIGHT if Input.is_key_pressed(KEY_SHIFT) else Vector3.UP
@@ -202,6 +201,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_2 \
 			and captured and not seat:
 		_mod_valt(true)
+	elif event is InputEventKey and event.pressed and not event.echo and captured and not seat and szerelo \
+			and (event.physical_keycode == KEY_Z or event.physical_keycode == KEY_X):
+		# kulcsváltás csak kérésre (a görgő csak csavaroz, sosem vált kulcsot)
+		_meret_valt(-1 if event.physical_keycode == KEY_Z else 1)
 	elif event.is_action_pressed("interact") and captured:
 		_interact()
 	elif event.is_action_pressed("car_door") and captured and seat:
@@ -506,7 +509,7 @@ func _update_hud() -> void:
 			done += 1
 	var sor := ""
 	if kulcs and szerelo:
-		sor = "[2] Szerelő mód: %s" % kulcs.nev
+		sor = "[2] Szerelő mód: %s   [Z]/[X] kulcsváltás   [1] kéz" % kulcs.nev
 	elif kulcs:
 		sor = "[1] Kéz   (kulcs: %s, [2] elővesz)" % kulcs.nev
 	if slots.size() > 0 and done < slots.size():
@@ -820,7 +823,7 @@ func _mod_valt(v: bool) -> void:
 	szerelo = v and kulcs != null
 	if kulcs_vm:
 		kulcs_vm.visible = szerelo
-	_uzen("Szerelő mód: %s   [görgő] kulcsváltás" % kulcs.nev if szerelo else "Kéz", 1.5)
+	_uzen("Szerelő mód: %s   [Z] kisebb / [X] nagyobb kulcs" % kulcs.nev if szerelo else "Kéz", 1.5)
 
 func _koffer_kozel():
 	var best = null

@@ -346,11 +346,20 @@ func _ready() -> void:
 	_audio.play()
 	_pb = _audio.get_stream_playback() as AudioStreamGeneratorPlayback
 
+# Az autó saját, vele mozgó ütközői (ajtók, motorháztető, csomagtérajtó, tanksapka, ülés) a 3. rétegen
+# (érték 4) vannak. A kerekek talajkereső sugara csak az autó maszkját (1) nézi: ha ezek az 1. rétegen
+# lennének, nagyobb sebességnél (kb. 60 km/h fölött) a sugár eltalálta a motorháztető egy képkockával
+# lemaradó ütközőjét, az első rugó "összenyomódott", az autó orra a földbe bukott és ott csúszott
+# (nem ment 55 km/h fölé, dülöngélt). A játékos és a laza alkatrészek a 3. réteggel is ütköznek.
+const SAJAT_RETEG := 4
+
 func add_own_exceptions() -> void:
 	# a saját nyitható részei és az ülés ne lökjék meg az autót
 	for c in get_children():
 		if c is CollisionObject3D:
 			add_collision_exception_with(c)
+			if (c as CollisionObject3D).collision_layer & 1:
+				(c as CollisionObject3D).collision_layer = ((c as CollisionObject3D).collision_layer & ~1) | SAJAT_RETEG
 
 # ---------------------------------------------------------------- kulcs
 
