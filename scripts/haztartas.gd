@@ -59,41 +59,98 @@ func _etel(f: String, pos: Vector3, forg: float) -> Etel:
 	get_parent().add_child.call_deferred(e)
 	return e
 
-# ---------------------------------------------------------------- sörös rekesz (20 üveg)
+# ---------------------------------------------------------------- sörös rekesz (12 üveg)
+# Modell: models/sor/sor.gltf ("Duff Beer Pack", quentin.cdt, CC-BY-4.0, átfestve "Balatoni Világos"-ra,
+# tools/sor/build.py). [E]-vel kiveszel egy üveget, a szádhoz emeled és egyből megiszod;
+# az üres üveg visszakerül a rekeszbe.
+
+const SOR_MODELL := "res://models/sor/sor.gltf"
+const SOR_MERET := 0.066                    # a modell egysége -> méter (egy üveg kb. 25 cm)
+const SOR_KOZEP := Vector3(2.615, 0.0, -4.115)  # a rekesz alapjának közepe a modellben
+
+var _palackok: Array = []                   # [MeshInstance3D, tele: bool]
+var _iszik := false
 
 func _sorosrekesz(alj: Vector3) -> void:
-	var w := 0.43
-	var d := 0.33
-	var h := 0.21                    # az üvegek nyaka kilóg a rekeszből
-	var zold := _anyag(Color(0.12, 0.38, 0.16), 0.55)
-	var sotet := _anyag(Color(0.07, 0.22, 0.09), 0.6)
 	var k := StaticBody3D.new()
+	k.name = "SorosRekesz"
 	k.position = alj
 	k.rotation_degrees.y = 4.0
 	add_child(k)
-	_doboz(Vector3(0, 0.006, 0), Vector3(w, 0.012, d), zold, k, true)
-	for s in [-1.0, 1.0]:
-		_doboz(Vector3(s * (w / 2.0 - 0.006), h / 2.0, 0), Vector3(0.012, h, d), zold, k, true)
-		_doboz(Vector3(0, h / 2.0, s * (d / 2.0 - 0.006)), Vector3(w, h, 0.012), zold, k, true)
-		# fogantyú-nyílás a rövid oldalakon, bordák a hosszú oldalakon
-		_doboz(Vector3(s * (w / 2.0 - 0.0), h - 0.04, 0), Vector3(0.004, 0.035, 0.12), sotet, k)
-		for b in range(5):
-			_doboz(Vector3(-0.16 + b * 0.08, h * 0.45, s * (d / 2.0 + 0.002)), Vector3(0.012, h * 0.7, 0.004), sotet, k)
-	# belső rácsok (csak látvány)
-	for i in range(1, 5):
-		_doboz(Vector3(-w / 2.0 + i * w / 5.0, 0.09, 0), Vector3(0.004, 0.16, d - 0.02), zold, k)
-	for j in range(1, 4):
-		_doboz(Vector3(0, 0.09, -d / 2.0 + j * d / 4.0), Vector3(w - 0.02, 0.16, 0.004), zold, k)
-	# üvegek: a talpuk a rekesz alján
-	for i in range(5):
-		for j in range(4):
-			var bw := w - 0.024           # a falakon belül
-			var bd := d - 0.024
-			var lp := Vector3(-bw / 2.0 + (i + 0.5) * bw / 5.0, 0.012 + 0.125, -bd / 2.0 + (j + 0.5) * bd / 4.0)
-			var e := Etel.uj("sor")
-			e.freeze = true
-			e.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(randf() * 360.0)), k.transform * lp)
-			get_parent().add_child.call_deferred(e)
+	_utkozo(Vector3(0, 0.08, 0), Vector3(0.3, 0.16, 0.24), k)
+	if not ResourceLoader.exists(SOR_MODELL):
+		push_warning("Nincs meg a sörös rekesz modellje: " + SOR_MODELL)
+		return
+	var m: Node3D = (load(SOR_MODELL) as PackedScene).instantiate()
+	m.scale = Vector3.ONE * SOR_MERET
+	m.position = -SOR_KOZEP * SOR_MERET
+	k.add_child(m)
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		if String(mi.get_parent().name).begins_with("Bottle"):
+			_palackok.append([mi, true])
+	var h := Hasznalhato.uj(Vector3(0, 0.2, 0), Vector3(0.32, 0.14, 0.26))
+	h.szoveg = _rekesz_szoveg
+	h.hasznal_fv = _sort_iszik
+	k.add_child(h)
+
+func _rekesz_szoveg() -> String:
+	var n := _tele_db()
+	return "[E] Kiveszel egy sört és megiszod   (%d tele üveg)" % n if n > 0 else "Csak üres üvegek vannak a rekeszben"
+
+func _tele_db() -> int:
+	var n := 0
+	for p in _palackok:
+		if p[1]:
+			n += 1
+	return n
+
+# animáció: a legközelebbi tele üveg a rekeszből a szádhoz, felbillentve, kiiszod, aztán vissza
+func _sort_iszik() -> void:
+	if _iszik or eletmod == null or eletmod.jatekos == null or eletmod.alszik:
+		return
+	var cam: Camera3D = eletmod.jatekos.cam
+	var leg = null
+	var leg_d := 1e9
+	for p in _palackok:
+		var d: float = (p[0] as Node3D).global_position.distance_to(cam.global_position)
+		if p[1] and d < leg_d:
+			leg = p
+			leg_d = d
+	if leg == null:
+		_uzen("Elfogyott a sör")
+		return
+	_iszik = true
+	var eredeti: MeshInstance3D = leg[0]
+	# forgáspont az üveg szájánál: így a száj kerül a szádhoz
+	var ab: AABB = eredeti.global_transform * eredeti.get_aabb()
+	var teteje := ab.get_center() + Vector3(0, ab.size.y / 2.0, 0)
+	var pivot := Node3D.new()
+	cam.add_child(pivot)
+	pivot.global_transform = Transform3D(Basis(), teteje)     # a világ "fel" iránya: az üveg állva marad
+	var masolat := eredeti.duplicate() as MeshInstance3D
+	pivot.add_child(masolat)
+	masolat.global_transform = eredeti.global_transform
+	eredeti.visible = false
+	var elol := Transform3D(Basis(), Vector3(0.1, -0.12, -0.42))
+	var szaj := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(112.0)), Vector3(0.0, -0.07, -0.11))
+	var tw := create_tween()
+	tw.tween_property(pivot, "transform", elol, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pivot, "transform", szaj, 0.45).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(pivot, "transform", Transform3D(Basis(Vector3.RIGHT, deg_to_rad(128.0)), szaj.origin + Vector3(0, 0.01, 0)), 2.2)
+	var megitta := func():
+		leg[1] = false
+		eletmod.iszik(28.0, 34.0)
+		eletmod.eszik(6.0, 0.0)
+		eletmod.ittas += 27.0
+		eletmod.stressz = maxf(0.0, eletmod.stressz - 9.0)
+		_uzen("Ahh... megittál egy egész üveg sört")
+	tw.tween_callback(megitta)
+	tw.tween_property(pivot, "transform", Transform3D(Basis(), Vector3(0.12, -0.3, -0.4)), 0.45).set_trans(Tween.TRANS_SINE)
+	var vissza := func():
+		eredeti.visible = true          # az üres üveg visszakerül a rekeszbe
+		pivot.queue_free()
+		_iszik = false
+	tw.tween_callback(vissza)
 
 # ---------------------------------------------------------------- gáztűzhely
 

@@ -30,3 +30,7 @@ Változtatások: a Cappuccino-szkenn külön alkatrészekre vágva (segédkeret 
 Hűtőventilátor (models/huto/ventilator.glb):
 This work is based on "Dual-flow Radiator" (https://sketchfab.com/3d-models/dual-flow-radiator-c636a988e9974ba28b2a4beb6679f589) by Steven Samuel (https://sketchfab.com/spsvision) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 Változtatások: csak az elektromos ventilátor (lapátok és keret) van felhasználva, 36 cm átmérőre kicsinyítve, feketére színezve, a meglévő hűtőre szerelve.
+
+Sörös rekesz és üvegek (models/sor/sor.gltf):
+This work is based on "Duff Beer Pack" (https://sketchfab.com/3d-models/duff-beer-pack-1fe53440f275486e8da9e54f062f2f7e) by quentin.cdt (https://sketchfab.com/quentin.cdt) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Változtatások: a rajzfilmes márkanév és logó helyett saját, kitalált "Balatoni Világos" címke, nyakcímke és rekesz-textúra; a normal és a metal/rough textúra kimaradt; csak a rekesz és a 12 üveg van felhasználva (a stúdió-háttér és a bemutató üveg nem), játékbeli méretre kicsinyítve (tools/sor/build.py).

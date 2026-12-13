@@ -23,12 +23,11 @@ var kosz := 5.0
 var ittas := 0.0                  # sörtől; óránként csökken, kicsit dülöngél tőle a kamera
 var stressz := 10.0               # lassan nő (és gyorsabban, ha éhes, szomjas, fáradt vagy); [I] cigi, [M] káromkodás
 var penz := 1000                  # forint
-var cigi := 20                    # szál a dobozban
 
 const NAPOK := ["HÉTFŐ", "KEDD", "SZERDA", "CSÜTÖRTÖK", "PÉNTEK", "SZOMBAT", "VASÁRNAP"]
 const KAROMKODAS := ["Basszus!", "A francba!", "A kurva életbe!", "Az istenit neki!", "Hogy a fene egye meg!",
 	"A rohadt életbe!", "Te jó ég, ez nem igaz!", "Hogy rohadna meg!"]
-const CIGI_IDO := 7.0             # valós másodperc egy szál
+const CIGI_IDO := 7.0             # ennyi másodperc szívás egy szál (csak amíg [I]-t nyomod, akkor ég)
 
 var napszak: Napszak
 var jatekos: Player
@@ -49,7 +48,8 @@ var _karom_t := 0.0               # utolsó káromkodás óta (mp)
 var _karom_db := 0.0              # sok egymás utáni káromkodás egyre kevésbé segít
 var _nap_label: Label
 var _penz_label: Label
-var _cigi_label: Label
+var _cigi_szaj := 0.0             # 0 = a kéz lent, 1 = a cigi a szádnál
+var _blackout := false
 var _font: SystemFont
 
 func _ready() -> void:
@@ -335,39 +335,63 @@ func _felebred() -> void:
 func _ittas_kamera() -> void:
 	if jatekos.cam == null:
 		return
-	var k := clampf((ittas - 20.0) / 60.0, 0.0, 1.0)
-	# nagy stressznél remeg a kéz (a kép)
-	var r := clampf((stressz - 90.0) / 10.0, 0.0, 1.0) * 0.004
-	jatekos.cam.rotation.z = sin(_ido * 0.9) * 0.06 * k + sin(_ido * 31.0) * r
-	jatekos.cam.rotation.y = sin(_ido * 0.63) * 0.03 * k + sin(_ido * 27.0) * r
+	# minél többet ittál, annál jobban dülöngél és "lélegzik" a kép
+	var k := clampf((ittas - 8.0) / 60.0, 0.0, 1.6)
+	var r := clampf((stressz - 90.0) / 10.0, 0.0, 1.0) * 0.004     # nagy stressznél remeg a kéz
+	jatekos.cam.rotation.z = sin(_ido * 0.9) * 0.07 * k + sin(_ido * 2.3) * 0.015 * k * k + sin(_ido * 31.0) * r
+	jatekos.cam.rotation.y = sin(_ido * 0.63) * 0.035 * k + sin(_ido * 27.0) * r
+	jatekos.cam.position.x = sin(_ido * 0.47) * 0.05 * k
+	if jatekos.cam.fov > 60.0:
+		jatekos.cam.fov += sin(_ido * 1.7) * 0.15 * k
+	# sok italtól blackout: elsötétül, órákkal később térsz magadhoz
+	if ittas >= 95.0 and not _blackout:
+		_blackout = true
+		var f := func():
+			_eltelik_alva(6.0)
+			ittas = 35.0
+			faradtsag = maxf(faradtsag, 55.0)
+			szomjusag = maxf(szomjusag, 70.0)
+			kosz = minf(100.0, kosz + 15.0)
+			_blackout = false
+			jatekos._uzen("Fáj a fejed, és semmire sem emlékszel... (%s)" % napszak.ido_szoveg(), 4.0)
+		_elsotetit("Blackout", 3.0, f)
 
 # ---------------------------------------------------------------- cigi [I], káromkodás [M]
 
+# [I] nyomva tartva: a cigit a szádhoz emeled és szívod (csak akkor ég és csak akkor csökken a stressz);
+# elengedve leengeded. Az első nyomásra rágyújtasz, a szál végén elnyomod.
 func _cigizes(delta: float) -> void:
-	var fogott := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	if fogott and Input.is_action_just_pressed("cigi") and _cigi_t <= 0.0:
-		if cigi <= 0:
-			jatekos._uzen("Elfogyott a cigi")
-		else:
-			cigi -= 1
-			_cigi_t = CIGI_IDO
-			jatekos._uzen("Rágyújtottál (%d szál maradt)" % cigi, 2.0)
-			_cigi_mutat(true)
-	if _cigi_t > 0.0:
+	var nyomja := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("cigi")
+	if nyomja and _cigi_t <= 0.0:
+		_cigi_t = CIGI_IDO
+		_cigi_szaj = 0.0
+		jatekos._uzen("Rágyújtottál", 1.5)
+		_cigi_mutat(true)
+	if _cigi_t <= 0.0:
+		return
+	_cigi_szaj = move_toward(_cigi_szaj, 1.0 if nyomja else 0.0, delta * 2.2)
+	var szal := _cigi_vm.get_node("szal") as Node3D
+	var parazs := _cigi_vm.get_node("parazs") as MeshInstance3D
+	var izzo := parazs.material_override as StandardMaterial3D
+	if nyomja and _cigi_szaj > 0.85:
+		# szívás: ég a parázs, fogy a szál, csökken a stressz
 		_cigi_t -= delta
 		stressz -= 28.0 / CIGI_IDO * delta
-		kosz += 0.1 * delta
-		if _cigi_vm != null:
-			# a szál egyre rövidebb, közben néha a szádhoz emeled
-			var hossz := clampf(_cigi_t / CIGI_IDO, 0.15, 1.0)
-			_cigi_vm.get_node("szal").scale.y = hossz
-			_cigi_vm.get_node("szal").position.y = -0.035 * (1.0 - hossz)
-			_cigi_vm.get_node("parazs").position.y = 0.035 - 0.07 * (1.0 - hossz)
-			var szivas := clampf(sin(_cigi_t * 1.3) * 3.0 - 2.0, 0.0, 1.0)
-			_cigi_vm.position = Vector3(0.16, -0.17, -0.34).lerp(Vector3(0.03, -0.11, -0.2), szivas)
-		if _cigi_t <= 0.0:
-			_cigi_mutat(false)
-			jatekos._uzen("Elnyomtad a csikket", 1.5)
+		izzo.emission_energy_multiplier = 7.0
+	else:
+		izzo.emission_energy_multiplier = 2.0
+	var hossz := clampf(_cigi_t / CIGI_IDO, 0.15, 1.0)
+	szal.scale.y = hossz
+	szal.position.y = -0.035 * (1.0 - hossz)
+	parazs.position.y = 0.035 - 0.07 * (1.0 - hossz)
+	# a kéz útja: lent jobbra -> a szádhoz (a filter felé fordulva)
+	var t := smoothstep(0.0, 1.0, _cigi_szaj)
+	_cigi_vm.position = Vector3(0.17, -0.2, -0.36).lerp(Vector3(0.012, -0.085, -0.13), t)
+	_cigi_vm.rotation_degrees = Vector3(-60, 0, -25).lerp(Vector3(-100, 25, -10), t)
+	_fust.emitting = _cigi_szaj < 0.6 or not nyomja
+	if _cigi_t <= 0.0:
+		_cigi_mutat(false)
+		jatekos._uzen("Elnyomtad a csikket", 1.5)
 
 func _cigi_mutat(be: bool) -> void:
 	if _cigi_vm == null and jatekos != null and jatekos.cam != null:
@@ -473,7 +497,7 @@ func _figy_egy(nev: String, v: float, szovegek: Array) -> void:
 # fölötte a hét napja, alul a pénz és a cigi.
 
 const HUD_SOROK := [["hugy", "PISILÉS"], ["ehseg", "ÉHSÉG"], ["szomj", "SZOMJÚSÁG"], ["farad", "FÁRADTSÁG"],
-	["kosz", "KOSZ"], ["stressz", "STRESSZ"], ["ittas", "ALKOHOL"]]
+	["kosz", "KOSZ"], ["stressz", "STRESSZ"]]
 const CSIK := Vector2(74, 9)
 
 func _hud() -> void:
@@ -513,16 +537,13 @@ func _hud() -> void:
 		kit.color = Color(0.97, 0.97, 0.95)
 		hatter.add_child(kit)
 		_sorok[s[0]] = [kit, l]
-	for s in [["PÉNZ", "penz"], ["CIGI", "cigi"]]:
+	for s in [["PÉNZ", "penz"]]:
 		var sor := HBoxContainer.new()
 		sor.add_theme_constant_override("separation", 6)
 		box.add_child(sor)
 		sor.add_child(_cimke(s[0]))
 		var c := _doboz_cimke(sor)
-		if s[1] == "penz":
-			_penz_label = c
-		else:
-			_cigi_label = c
+		_penz_label = c
 	# elsötétítés (alvás, zuhany, ájulás)
 	_sotet = ColorRect.new()
 	_sotet.color = Color(0, 0, 0, 0)
@@ -572,7 +593,7 @@ func _doboz_cimke(szulo: Node) -> Label:
 
 func _frissit_hud() -> void:
 	var ertek := {"ehseg": ehseg, "szomj": szomjusag, "hugy": hugy, "farad": faradtsag, "kosz": kosz,
-		"stressz": stressz, "ittas": ittas}
+		"stressz": stressz}
 	for k in _sorok:
 		var v: float = ertek[k]
 		var kit: ColorRect = _sorok[k][0]
@@ -583,4 +604,3 @@ func _frissit_hud() -> void:
 	if napszak != null:
 		_nap_label.text = NAPOK[(napszak.nap - 1) % 7]
 	_penz_label.text = "%d Ft" % penz
-	_cigi_label.text = "%d szál" % cigi
