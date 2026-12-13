@@ -61,8 +61,8 @@ func _etel(f: String, pos: Vector3, forg: float) -> Etel:
 
 # ---------------------------------------------------------------- sörös rekesz (12 üveg)
 # Modell: models/sor/sor.gltf ("Duff Beer Pack", quentin.cdt, CC-BY-4.0, átfestve "Balatoni Világos"-ra,
-# tools/sor/build.py). [E]-vel kiveszel egy üveget, a szádhoz emeled és egyből megiszod;
-# az üres üveg visszakerül a rekeszbe.
+# tools/sor/build.py). [E]-vel kiveszel egy üveget (hang), kinyitod (hang), a szádhoz emeled és egyből megiszod;
+# az üres üveget eldobod valamerre, aztán böfögsz (sounds/sor, tools/hang/sor_hangok.py).
 
 const SOR_MODELL := "res://models/sor/sor.gltf"
 const SOR_MERET := 0.066                    # a modell egysége -> méter (egy üveg kb. 25 cm)
@@ -95,7 +95,7 @@ func _sorosrekesz(alj: Vector3) -> void:
 
 func _rekesz_szoveg() -> String:
 	var n := _tele_db()
-	return "[E] Kiveszel egy sört és megiszod   (%d tele üveg)" % n if n > 0 else "Csak üres üvegek vannak a rekeszben"
+	return "[E] Kiveszel egy sört és megiszod   (%d tele üveg)" % n if n > 0 else "Üres a rekesz, elfogyott a sör"
 
 func _tele_db() -> int:
 	var n := 0
@@ -104,7 +104,7 @@ func _tele_db() -> int:
 			n += 1
 	return n
 
-# animáció: a legközelebbi tele üveg a rekeszből a szádhoz, felbillentve, kiiszod, aztán vissza
+# animáció: a legközelebbi tele üveg a rekeszből a szádhoz, felbillentve, kiiszod, aztán eldobod
 func _sort_iszik() -> void:
 	if _iszik or eletmod == null or eletmod.jatekos == null or eletmod.alszik:
 		return
@@ -120,6 +120,7 @@ func _sort_iszik() -> void:
 		_uzen("Elfogyott a sör")
 		return
 	_iszik = true
+	_hang("sor_kivesz")
 	var eredeti: MeshInstance3D = leg[0]
 	# forgáspont az üveg szájánál: így a száj kerül a szádhoz
 	var ab: AABB = eredeti.global_transform * eredeti.get_aabb()
@@ -131,26 +132,73 @@ func _sort_iszik() -> void:
 	pivot.add_child(masolat)
 	masolat.global_transform = eredeti.global_transform
 	eredeti.visible = false
+	leg[1] = false
 	var elol := Transform3D(Basis(), Vector3(0.1, -0.12, -0.42))
 	var szaj := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(112.0)), Vector3(0.0, -0.07, -0.11))
 	var tw := create_tween()
 	tw.tween_property(pivot, "transform", elol, 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(_hang.bind("sor_nyit"))       # kinyitod: pattan a kupak, pezseg
+	tw.tween_interval(0.35)
 	tw.tween_property(pivot, "transform", szaj, 0.45).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(pivot, "transform", Transform3D(Basis(Vector3.RIGHT, deg_to_rad(128.0)), szaj.origin + Vector3(0, 0.01, 0)), 2.2)
 	var megitta := func():
-		leg[1] = false
 		eletmod.iszik(28.0, 34.0)
 		eletmod.eszik(6.0, 0.0)
 		eletmod.ittas += 27.0
 		eletmod.stressz = maxf(0.0, eletmod.stressz - 9.0)
 		_uzen("Ahh... megittál egy egész üveg sört")
 	tw.tween_callback(megitta)
-	tw.tween_property(pivot, "transform", Transform3D(Basis(), Vector3(0.12, -0.3, -0.4)), 0.45).set_trans(Tween.TRANS_SINE)
+	# lendítés oldalra, aztán az üres üveg elrepül valamerre
+	var oldal := 1.0 if randf() < 0.5 else -1.0
+	tw.tween_property(pivot, "transform", Transform3D(Basis(Vector3.FORWARD, oldal * 0.5), Vector3(0.18 * oldal, -0.18, -0.3)), 0.3).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(_uveg_eldob.bind(pivot, masolat, cam, oldal))
+	tw.tween_interval(0.45)
+	tw.tween_callback(_hang.bind("bofog"))
+	tw.tween_callback(_uzen.bind("Böööff!"))
+
+const MAX_URES_UVEG := 24
+var _eldobott: Array = []
+
+# az üres üveg kirepül a kezedből egy véletlen irányba; a földön felvehető ([E]) és koppan, ha leesik
+func _uveg_eldob(pivot: Node3D, masolat: MeshInstance3D, cam: Camera3D, oldal: float) -> void:
+	var e := Etel.uj("ures_uveg")
+	for ch in e.get_children():
+		if ch is MeshInstance3D or ch is Label3D:
+			e.remove_child(ch)
+			ch.queue_free()
+	get_parent().add_child(e)
+	var kozep: Vector3 = masolat.global_transform * masolat.get_aabb().get_center()
+	e.global_transform = Transform3D(pivot.global_basis.orthonormalized(), kozep)
+	masolat.reparent(e, true)
+	pivot.queue_free()
+	var b := cam.global_basis
+	var irany := b.x * oldal * randf_range(0.6, 2.6) + Vector3.UP * randf_range(1.6, 3.0) - b.z * randf_range(1.5, 4.0)
+	e.linear_velocity = eletmod.jatekos.velocity + irany
+	e.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-5, 5), randf_range(-9, 9))
+	var j: Node = eletmod.jatekos
+	e.add_collision_exception_with(j)
 	var vissza := func():
-		eredeti.visible = true          # az üres üveg visszakerül a rekeszbe
-		pivot.queue_free()
-		_iszik = false
-	tw.tween_callback(vissza)
+		if is_instance_valid(e) and is_instance_valid(j):
+			e.remove_collision_exception_with(j)
+	get_tree().create_timer(0.4).timeout.connect(vissza)
+	_eldobott.append(e)
+	while _eldobott.size() > MAX_URES_UVEG:
+		var r = _eldobott.pop_front()
+		if is_instance_valid(r) and eletmod.jatekos.held != r:
+			r.queue_free()
+	_iszik = false
+
+func _hang(nev: String) -> void:
+	var ut := "res://sounds/sor/%s.ogg" % nev
+	if not ResourceLoader.exists(ut):
+		return
+	var h := AudioStreamPlayer.new()
+	h.stream = load(ut)
+	h.volume_db = -2.0
+	h.pitch_scale = randf_range(0.95, 1.05)
+	add_child(h)
+	h.play()
+	h.finished.connect(h.queue_free)
 
 # ---------------------------------------------------------------- gáztűzhely
 
