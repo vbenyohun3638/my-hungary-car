@@ -464,22 +464,21 @@ func _cigi_mutat(be: bool) -> void:
 		_cigi_vm.visible = be
 		_fust.emitting = be
 
-# a karakter hangosan kimondja (a Windows magyar felolvasó hangjával, pl. "Microsoft Szabolcs";
-# kell hozzá: project.godot [audio] general/text_to_speech=true). Ha nincs magyar hang, csak felirat.
-var _hang_id := ""
+# a karakter hangosan kimondja: előre legenerált felvételek (sounds/hang/karom_N.ogg, a KAROMKODAS sorrendjében;
+# Piper "imre" magyar hang, MIT / CC0, tools/hang/OLVASS.txt). Részegen mélyebb és lassabb.
+var _hang: AudioStreamPlayer
 func _mond(t: String) -> void:
-	if _hang_id == "":
-		var hangok := DisplayServer.tts_get_voices_for_language("hu")
-		if hangok.is_empty():
-			_hang_id = "-"
-		else:
-			_hang_id = hangok[0]
-	if _hang_id == "-":
+	var i := KAROMKODAS.find(t)
+	var ut := "res://sounds/hang/karom_%d.ogg" % i
+	if i < 0 or not ResourceLoader.exists(ut):
 		return
-	DisplayServer.tts_stop()
-	# ingerült, kicsit mélyebb, gyorsabb hang; részegen lassabb
-	var tempo := 1.15 - clampf(ittas / 100.0, 0.0, 1.0) * 0.35
-	DisplayServer.tts_speak(t, _hang_id, 100, 0.85, tempo)
+	if _hang == null:
+		_hang = AudioStreamPlayer.new()
+		_hang.volume_db = 2.0
+		add_child(_hang)
+	_hang.stream = load(ut)
+	_hang.pitch_scale = randf_range(0.95, 1.05) - clampf(ittas / 100.0, 0.0, 1.0) * 0.15
+	_hang.play()
 
 func _karomkodas(delta: float) -> void:
 	_karom_t += delta
