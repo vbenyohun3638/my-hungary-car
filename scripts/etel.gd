@@ -166,6 +166,7 @@ func fogyaszt(e: Eletmod, jatekos) -> bool:
 			e.iszik(10.0, 12.0)
 			e.eszik(2.0, 0.0)
 			e.ittas += 9.0
+			e.stressz = maxf(0.0, e.stressz - 3.0)
 			jatekos._uzen("Kortyoltál a sörből")
 	adag -= 1
 	if adag > 0:
