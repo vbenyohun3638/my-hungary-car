@@ -7,8 +7,8 @@ extends RefCounted
 const GLB := "res://models/motorter/motorter.glb"
 # a régi motortér részei az autó modelljében
 const REGI := ["karosszeria__kerekjarat_elso_bal", "karosszeria__kerekjarat_elso_jobb", "belso__sw_inner_2"]
-const CSIK_FORRAS := ["karosszeria__lemez_kulsolemez_2", "karosszeria__lemez_belsolemez_2", "karosszeria__lemez_arnyek_2",
-	"karosszeria__teto_kulsolemez", "karosszeria__teto_belsolemez", "karosszeria__teto_arnyek", "belso__tetokarpit"]
+# (a hátsó oszlopok – lemez_*_2 – a karosszérián maradnak)
+const CSIK_FORRAS := ["karosszeria__teto_kulsolemez", "karosszeria__teto_belsolemez", "karosszeria__teto_arnyek", "belso__tetokarpit"]
 const ELSO_LEMEZ := ["karosszeria__lemez_kulsolemez", "karosszeria__lemez_belsolemez", "karosszeria__lemez_arnyek"]
 
 static func epit(car: Node3D, model: Node3D) -> void:
@@ -91,7 +91,8 @@ static func tetocsik(car: Node3D, model: Node3D) -> void:
 		var n := model.get_node_or_null(nm) as MeshInstance3D
 		if n == null:
 			continue
-		var csik := levag(n, AABB(Vector3(-1.0, 1.19, 1.034), Vector3(2.0, 0.5, 0.3)))
+		# csak az egészen a dobozban lévő háromszögek: a tető hátsó éle egyenes marad (nem fűrészfogas)
+		var csik := levag(n, AABB(Vector3(-0.565, 1.19, 1.018), Vector3(1.13, 0.5, 0.32)), true)
 		if csik != null:
 			csik.name = "tetocsik_" + nm.get_slice("__", 1)
 			model.add_child(csik)
@@ -135,7 +136,7 @@ static func _tomorit(arr: Array, idx: PackedInt32Array) -> Array:
 	out[Mesh.ARRAY_INDEX] = idx2
 	return out
 
-static func levag(mi: MeshInstance3D, box: AABB) -> MeshInstance3D:
+static func levag(mi: MeshInstance3D, box: AABB, mind := false) -> MeshInstance3D:
 	var src := mi.mesh as ArrayMesh
 	if src == null:
 		return null
@@ -152,8 +153,12 @@ static func levag(mi: MeshInstance3D, box: AABB) -> MeshInstance3D:
 		var a := PackedInt32Array()
 		var b := PackedInt32Array()
 		for t in range(0, idx.size(), 3):
-			var k := (mi.transform * v[idx[t]] + mi.transform * v[idx[t + 1]] + mi.transform * v[idx[t + 2]]) / 3.0
-			var cel := b if box.has_point(k) else a
+			var p0 := mi.transform * v[idx[t]]
+			var p1 := mi.transform * v[idx[t + 1]]
+			var p2 := mi.transform * v[idx[t + 2]]
+			var bent := box.has_point(p0) and box.has_point(p1) and box.has_point(p2) if mind \
+					else box.has_point((p0 + p1 + p2) / 3.0)
+			var cel := b if bent else a
 			cel.append(idx[t]); cel.append(idx[t + 1]); cel.append(idx[t + 2])
 		for par in [[marad, a], [ki, b]]:
 			if (par[1] as PackedInt32Array).is_empty():

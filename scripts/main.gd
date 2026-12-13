@@ -7,6 +7,8 @@ extends Node3D
 #   Garázs:   x 10..18, z 0..8  (kapu z=8-nál)
 #   Udvar:    x -16..26, z -12..30 (kerítés, kapu z=30-nál)
 #   Földút:   z 30..57 a Balatonig, stég a vízbe
+#   Pálya (palya.gd, falu.gd): a Balaton domborzattal, országút körben, földutak, szomszéd ház x 45..55,
+#   falu a déli parton (templom, benzinkút, kocsma)
 
 const CAR_ORIGIN := Vector3(14, 0, 4)
 # szerelőakna a garázsban, az autó alatt: x, z határai és a mélysége
@@ -27,13 +29,22 @@ const GRASS := Color(0.30, 0.55, 0.20)
 const SAND := Color(0.85, 0.78, 0.55)
 const GRAVEL := Color(0.68, 0.62, 0.50)
 
+var palya: Palya
+
 func _ready() -> void:
+	# a pálya útvonalai előre kellenek (a fű és a fák kikerülik az utakat)
+	palya = Palya.new()
+	palya.name = "Palya"
+	palya.m = self
+	add_child(palya)
+	palya.elokeszit()
 	_build_environment()
 	_build_ground()
 	_build_house()
 	_build_garage()
 	_build_yard()
 	_build_lake()
+	palya.epit()
 	if ResourceLoader.exists("res://models/auto/auto.glb") or ResourceLoader.exists("res://models/swift/swift.glb"):
 		_spawn_swift()
 	else:
@@ -44,6 +55,19 @@ func _ready() -> void:
 	add_child(player)
 
 	_start_nature_ambience()
+
+	# napszakváltás, szükségletek (éhség, szomjúság, pisilés [P], fáradtság, kosz) és a ház
+	# használható dolgai: hűtő tartalma, sörös rekesz, tűzhely, ágy, zuhany, csap, falórák
+	# (napszak.gd, eletmod.gd, haztartas.gd, etel.gd)
+	var nsz := Napszak.new()
+	nsz.name = "Napszak"
+	add_child(nsz)
+	var em := Eletmod.new()
+	em.name = "Eletmod"
+	add_child(em)
+	var hz := Haztartas.new()
+	hz.name = "Haztartas"
+	add_child(hz)
 
 	# fejlesztői menü [N]: a motor összerakása egy gombnyomással (dev_menu.gd)
 	var dm := FejlesztoMenu.new()
@@ -618,24 +642,14 @@ func _build_environment() -> void:
 	add_child(sun)
 
 func _build_ground() -> void:
-	# fű: z -150..52, homok: z 52..57.5 (a teteje y=0)
-	# (a garázs szerelőaknájánál lyukas: négy darabból áll)
-	for r in _lyukas_teglalap(-150.0, 150.0, -150.0, 52.0):
-		var g := _box(Vector3((r[0] + r[1]) / 2.0, -0.5, (r[2] + r[3]) / 2.0), Vector3(r[1] - r[0], 1, r[3] - r[2]), GRASS)
-		(g.get_child(0) as MeshInstance3D).material_override = _texmat("fu", Color(0.29, 0.43, 0.18), 0.22, 0.95)
-	var sand := _box(Vector3(0, -0.5, 54.75), Vector3(300, 1, 5.5), SAND)
-	(sand.get_child(0) as MeshInstance3D).material_override = _texmat("kavics", SAND, 0.6, 0.95)
-	# lejtős homokos meder a vízbe
-	var ramp := _box(Vector3(0, -0.5, 61), Vector3(300, 0.4, 7), SAND)
-	ramp.rotation.x = 0.09
-	# mederfenék
-	_box(Vector3(0, -1.12, 77.25), Vector3(300, 1, 25.5), SAND)
+	# a talaj és a Balaton medre a palya.gd-ben (a garázs szerelőaknájánál lyukas)
+	palya.terep_epit(AKNA_X0, AKNA_X1, AKNA_Z0, AKNA_Z1)
 
-	# a pálya szélei (láthatatlan falak)
-	_barrier(Vector3(0, 2, -40.5), Vector3(120, 6, 1))
-	_barrier(Vector3(58.5, 2, 20), Vector3(1, 6, 120))
-	_barrier(Vector3(-58.5, 2, 20), Vector3(1, 6, 120))
-	_barrier(Vector3(0, 2, 78.5), Vector3(120, 6, 1))
+	# a pálya szélei (láthatatlan falak): nyugaton x -600, keleten x 990, északon z -425, délen z 480
+	_barrier(Vector3(195, 2, -425.5), Vector3(1592, 6, 1))
+	_barrier(Vector3(990.5, 2, 27.5), Vector3(1, 6, 907))
+	_barrier(Vector3(-600.5, 2, 27.5), Vector3(1, 6, 907))
+	_barrier(Vector3(195, 2, 480.5), Vector3(1592, 6, 1))
 
 # =====================================================================
 #  Garázs (külön épület az udvaron) – fém munkapad, polcok az alkatrészeknek
@@ -1188,6 +1202,8 @@ func _flower_bed(x0: float, x1: float, z0: float, z1: float, seed_: int) -> void
 
 # kizárt területek a fűszálakhoz (épületek, utak, ágyások)
 func _grass_free(x: float, z: float) -> bool:
+	if palya != null and palya.fu_tilos(x, z):
+		return false
 	var rects := [[-7.6, 7.6, -0.6, 9.8], [9.6, 18.4, -0.4, 8.4], [10.8, 17.2, 7.8, 16.2], [0.8, 14.2, 14.8, 17.2],
 		[-1.3, 1.3, 8.0, 30.5], [-1.7, 1.7, 30.0, 52.0], [-15.4, -6.2, 9.7, 20.4], [6.6, 9.4, 10.6, 13.4],
 		[-6.6, -2.4, 14.0, 17.2], [8.7, 9.9, 0.3, 7.5]]
@@ -1307,6 +1323,8 @@ func _build_yard() -> void:
 		var side := i % 3
 		var p := Vector3(r.randf_range(-45, -19), 0, r.randf_range(-35, 45)) if side == 0 else \
 			(Vector3(r.randf_range(29, 45), 0, r.randf_range(-35, 45)) if side == 1 else Vector3(r.randf_range(-40, 40), 0, r.randf_range(-38, -16)))
+		if palya != null and not palya.szabad(p.x, p.z, 2.5):
+			continue
 		_tree2(p, ["feny", "nyir", "dio", "feny", "alma"][i % 5], r.randf_range(1.0, 1.4), 300 + i)
 
 	# bokrok, sövény
@@ -1575,8 +1593,7 @@ func _furnish_kitchen() -> void:
 			_mb(Vector3(dx, 1.58, 0.53), Vector3(0.12, 0.015, 0.02), steel)
 	# páraelszívó a tűzhely fölött
 	_mb(Vector3(0.15, 1.45, 0.38), Vector3(0.6, 0.12, 0.46), white)
-	# pulton: kenyértartó, vágódeszka, gyümölcstál, mosogatószer
-	_mb(Vector3(-0.7, 0.98, 0.35), Vector3(0.38, 0.16, 0.24), _matx(Color(0.6, 0.42, 0.25), 0.6))
+	# pulton: vágódeszka, mosogatószer (a bal oldali pulton a sörös rekesz: haztartas.gd)
 	_mb(Vector3(2.4, 0.92, 0.45), Vector3(0.4, 0.02, 0.26), _matx(Color(0.7, 0.52, 0.32), 0.7))
 	_mc(Vector3(0.75, 0.98, 0.3), 0.03, 0.03, 0.14, _matx(Color(0.2, 0.7, 0.3), 0.2))
 	# kredenc a homlokzati falnál (üveges felső rész, tányérokkal)
@@ -1620,8 +1637,7 @@ func _furnish_kitchen() -> void:
 	var cz := 4.6   # falióra a fürdőajtótól jobbra a falon
 	_mc(Vector3(2.88, 2.0, cz), 0.17, 0.17, 0.04, _matx(Color(0.85, 0.2, 0.15), 0.4), false, Vector3(0, 0, 90))
 	_mc(Vector3(2.86, 2.0, cz), 0.14, 0.14, 0.01, _matx(Color(0.97, 0.97, 0.95), 0.8), false, Vector3(0, 0, 90))
-	_mb(Vector3(2.85, 2.02, cz), Vector3(0.005, 0.1, 0.012), black)
-	_mb(Vector3(2.85, 2.0, cz + 0.04), Vector3(0.005, 0.012, 0.08), black)
+	# a mutatók a játékidőt mutatják: napszak.gd (ora_hozzaad)
 	_picture("z", -1.9, 1.0, 4.4, 1.6, 0.5, 0.4, 2)
 
 # nyitható hűtő: test x0..x0+0.62, a faltól z0..z0+0.62; az ajtó jobb oldalon zsanérozott
@@ -1649,18 +1665,7 @@ func _fridge(x0: float, z0: float) -> void:
 	for sy in [0.5, 0.82]:
 		_mb(Vector3(x0 + w / 2.0, sy, z0 + 0.27), Vector3(w - 0.09, 0.01, 0.42), glass)
 	_mb(Vector3(x0 + w / 2.0, 0.26, z0 + 0.3), Vector3(w - 0.1, 0.18, 0.45), _matx(Color(0.85, 0.95, 1.0, 0.35), 0.05))
-	# élelmiszer
-	_mb(Vector3(x0 + 0.15, 0.63, z0 + 0.2), Vector3(0.07, 0.24, 0.07), _matx(Color(0.95, 0.95, 0.97), 0.6))   # tej
-	_mb(Vector3(x0 + 0.15, 0.7, z0 + 0.2), Vector3(0.072, 0.05, 0.072), _matx(Color(0.2, 0.4, 0.8), 0.6))
-	_mb(Vector3(x0 + 0.33, 0.55, z0 + 0.25), Vector3(0.16, 0.08, 0.1), _matx(Color(0.95, 0.8, 0.25), 0.6))   # sajt
-	_mc(Vector3(x0 + 0.48, 0.57, z0 + 0.2), 0.04, 0.04, 0.12, _matx(Color(0.75, 0.15, 0.12), 0.2))          # befőtt
-	_mc(Vector3(x0 + 0.48, 0.64, z0 + 0.2), 0.042, 0.042, 0.02, _matx(Color(0.85, 0.7, 0.2), 0.3, 0.7))
-	_mc(Vector3(x0 + 0.3, 0.88, z0 + 0.2), 0.035, 0.035, 0.4, _matx(Color(0.55, 0.15, 0.12), 0.6), false, Vector3(0, 0, 90))   # szalámi
-	_mb(Vector3(x0 + 0.3, 0.86, z0 + 0.38), Vector3(0.3, 0.06, 0.1), _matx(Color(0.8, 0.7, 0.55), 0.8))   # tojástartó
-	for k in range(4):
-		_ms(Vector3(x0 + 0.19 + k * 0.075, 0.9, z0 + 0.38), Vector3(0.022, 0.03, 0.022), _matx(Color(0.95, 0.92, 0.85), 0.6))
-	for k in range(4):
-		_ms(Vector3(x0 + 0.15 + k * 0.1, 0.25, z0 + 0.3), Vector3(0.045, 0.045, 0.045), _matx([Color(0.9, 0.3, 0.1), Color(0.3, 0.6, 0.15)][k % 2], 0.6))
+	# élelmiszer: haztartas.gd (6 tojás, debreceni, tej, szalonna, felvehetők)
 	# belső világítás (csak a hűtőben)
 	var l := OmniLight3D.new()
 	l.position = Vector3(x0 + w / 2.0, 1.0, z0 + 0.35)
@@ -1682,9 +1687,6 @@ func _fridge(x0: float, z0: float) -> void:
 	_mb(Vector3(-w / 2.0, 1.33, 0.062), Vector3(0.14, 0.03, 0.005), chrome, false, Vector3.ZERO, door)
 	for by in [0.35, 0.7, 1.02]:
 		_mb(Vector3(-w / 2.0, by, -0.05), Vector3(w - 0.12, 0.07, 0.07), _matx(Color(0.92, 0.95, 0.97, 0.6), 0.1), false, Vector3.ZERO, door)
-	var bottles := [Color(0.2, 0.5, 0.2, 0.8), Color(0.55, 0.3, 0.1, 0.8), Color(0.9, 0.85, 0.3), Color(0.8, 0.2, 0.2)]
-	for k in range(4):
-		_mc(Vector3(-0.12 - k * 0.12, 0.47, -0.05), 0.03, 0.03, 0.22, _matx(bottles[k], 0.15), false, Vector3.ZERO, door)
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3(w, h, 0.07)
@@ -1862,23 +1864,13 @@ func _furnish_porch() -> void:
 
 func _build_lake() -> void:
 	# víz
-	var water := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(3000, 3000)
 	var wm := StandardMaterial3D.new()
 	wm.albedo_color = Color(0.1, 0.55, 0.7, 0.8)
 	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	wm.roughness = 0.08
 	wm.metallic = 0.2
-	pm.material = wm
-	water.mesh = pm
-	water.position = Vector3(0, -0.35, 1550)      # az északi széle z=50-nél, a part homokja alatt (ne látsszon a garázs aknájában)
-	add_child(water)
-
-	# távoli hegyek a túlparton
-	for i in range(5):
-		var h := 40.0 + float(i % 3) * 30.0
-		_deco(Vector3(-1200.0 + i * 500.0, h / 2.0 - 0.35, 1400), Vector3(700, h, 120), Color(0.4, 0.5, 0.6))
+	# a víz a Balaton alakjában (palya.gd), csak a tó fölött
+	palya.viz_epit(wm)
 
 	# stég
 	_box(Vector3(0, 0.03, 66), Vector3(1.8, 0.1, 20), Color(0.5, 0.38, 0.25))
