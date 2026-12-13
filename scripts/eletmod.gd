@@ -464,6 +464,23 @@ func _cigi_mutat(be: bool) -> void:
 		_cigi_vm.visible = be
 		_fust.emitting = be
 
+# a karakter hangosan kimondja (a Windows magyar felolvasó hangjával, pl. "Microsoft Szabolcs";
+# kell hozzá: project.godot [audio] general/text_to_speech=true). Ha nincs magyar hang, csak felirat.
+var _hang_id := ""
+func _mond(t: String) -> void:
+	if _hang_id == "":
+		var hangok := DisplayServer.tts_get_voices_for_language("hu")
+		if hangok.is_empty():
+			_hang_id = "-"
+		else:
+			_hang_id = hangok[0]
+	if _hang_id == "-":
+		return
+	DisplayServer.tts_stop()
+	# ingerült, kicsit mélyebb, gyorsabb hang; részegen lassabb
+	var tempo := 1.15 - clampf(ittas / 100.0, 0.0, 1.0) * 0.35
+	DisplayServer.tts_speak(t, _hang_id, 100, 0.85, tempo)
+
 func _karomkodas(delta: float) -> void:
 	_karom_t += delta
 	_karom_db = maxf(0.0, _karom_db - delta * 0.2)
@@ -472,7 +489,9 @@ func _karomkodas(delta: float) -> void:
 		var hatas := 7.0 / (1.0 + _karom_db)
 		_karom_db += 1.0
 		stressz -= hatas
-		jatekos._uzen(KAROMKODAS[randi() % KAROMKODAS.size()], 1.5)
+		var mondat: String = KAROMKODAS[randi() % KAROMKODAS.size()]
+		jatekos._uzen(mondat, 1.5)
+		_mond(mondat)
 
 # ---------------------------------------------------------------- figyelmeztetések
 
