@@ -192,6 +192,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_kiemel(null)
 			e.beszerel(sl)
 			_uzen("A motor a helyén: húzd meg a 3 motortartó csavart (17-es kulcs), utána vedd le a horgot [T]", 4.0)
+	elif event is InputEventMouseButton and event.pressed and captured and not seat \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		_fogyaszt()
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_T \
 			and captured and not seat:
 		_emelo_akaszt()
@@ -435,6 +438,8 @@ func _update_hud() -> void:
 			text = "Előbb nyisd ki az ajtót"
 		else:
 			text = "[E] Beül: %s" % (c as Node).get_meta("car_seat")
+	elif c is Hasznalhato:
+		text = c.hasznal_szoveg()      # ágy, zuhany, tűzhelygomb, csap (haztartas.gd)
 	elif held is Benzinkanna and _tank_car(c) != null:
 		var tc = _tank_car(c)
 		text = "[E] tartsd: Tankolás   (kanna: %.1f l, tank: %.1f l)" % [held.benzin, tc.motor.benzin]
@@ -457,6 +462,8 @@ func _update_hud() -> void:
 		text = "[E] %s: %s" % ["Becsuk" if c.is_open else "Kinyit", c.label]
 		if c.resz_slot != null and c.resz_slot.mounted != null and c.resz_slot.kint_db() > 0:
 			text += "   (%d zsanércsavar kint)" % c.resz_slot.kint_db()
+		if c.is_in_group("csapok") and c.is_open and held == null:
+			text += "   [Bal klikk] Iszol"
 		var kc = _kezifek_auto(c)
 		if kc != null:
 			text += "   [R] Kézifék %s" % ("kiengedése" if kc.handbrake else "behúzása")
@@ -473,6 +480,8 @@ func _update_hud() -> void:
 			text += "\n" + mn
 	elif held and _cel_slot != null:
 		text = "[Bal klikk] Beszerel: %s   [E] Letesz" % held.part_name
+	elif held is Etel:
+		text = "[E] Letesz: %s   %s" % [held.part_name, held.fogyaszt_szoveg()]
 	elif held:
 		text = "[E] Letesz: %s   [görgő] forgat   [SHIFT+görgő] billent   [jobb egér] szabadon forgat" % held.part_name
 		var sl = _celzott_slot(held, 3.0)
@@ -543,6 +552,9 @@ func _interact() -> void:
 		kc.kezifek_valt()
 		_uzen("Kézifék %s" % ("behúzva" if kc.handbrake else "kiengedve"), 1.5)
 		return
+	if c is Hasznalhato:
+		c.hasznal()
+		return
 	if c is Door and c.leveheto() and not held:
 		# kicsavart ajtó / tető: levétel (a Door csak a zsanér, maga az alkatrész kerül a kézbe)
 		var dp: CarPart = c.resz_slot.mounted
@@ -602,6 +614,20 @@ func _drop() -> void:
 	var p := held
 	held = null
 	_release(p)
+
+# [Bal klikk]: a kézben lévő étel / ital egy adagja, vagy ivás a nyitott csapból (eletmod.gd, etel.gd)
+func _fogyaszt() -> void:
+	var em = get_tree().get_first_node_in_group("eletmod")
+	if held is Etel:
+		if held.fogyaszt(em, self):
+			var p := held
+			_drop()
+			p.queue_free()
+		return
+	var c = _celpont()
+	if held == null and em != null and c is Door and c.is_in_group("csapok") and c.is_open:
+		em.iszik(20.0, 8.0)
+		_uzen("Ittál egy jót a csapból")
 
 func _uzen(t: String, ido := 2.0) -> void:
 	_msg = t

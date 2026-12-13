@@ -56,6 +56,19 @@ func _ready() -> void:
 
 	_start_nature_ambience()
 
+	# napszakváltás, szükségletek (éhség, szomjúság, pisilés [P], fáradtság, kosz) és a ház
+	# használható dolgai: hűtő tartalma, sörös rekesz, tűzhely, ágy, zuhany, csap, falórák
+	# (napszak.gd, eletmod.gd, haztartas.gd, etel.gd)
+	var nsz := Napszak.new()
+	nsz.name = "Napszak"
+	add_child(nsz)
+	var em := Eletmod.new()
+	em.name = "Eletmod"
+	add_child(em)
+	var hz := Haztartas.new()
+	hz.name = "Haztartas"
+	add_child(hz)
+
 	# fejlesztői menü [N]: a motor összerakása egy gombnyomással (dev_menu.gd)
 	var dm := FejlesztoMenu.new()
 	dm.name = "FejlesztoMenu"
@@ -1580,8 +1593,7 @@ func _furnish_kitchen() -> void:
 			_mb(Vector3(dx, 1.58, 0.53), Vector3(0.12, 0.015, 0.02), steel)
 	# páraelszívó a tűzhely fölött
 	_mb(Vector3(0.15, 1.45, 0.38), Vector3(0.6, 0.12, 0.46), white)
-	# pulton: kenyértartó, vágódeszka, gyümölcstál, mosogatószer
-	_mb(Vector3(-0.7, 0.98, 0.35), Vector3(0.38, 0.16, 0.24), _matx(Color(0.6, 0.42, 0.25), 0.6))
+	# pulton: vágódeszka, mosogatószer (a bal oldali pulton a sörös rekesz: haztartas.gd)
 	_mb(Vector3(2.4, 0.92, 0.45), Vector3(0.4, 0.02, 0.26), _matx(Color(0.7, 0.52, 0.32), 0.7))
 	_mc(Vector3(0.75, 0.98, 0.3), 0.03, 0.03, 0.14, _matx(Color(0.2, 0.7, 0.3), 0.2))
 	# kredenc a homlokzati falnál (üveges felső rész, tányérokkal)
@@ -1625,8 +1637,7 @@ func _furnish_kitchen() -> void:
 	var cz := 4.6   # falióra a fürdőajtótól jobbra a falon
 	_mc(Vector3(2.88, 2.0, cz), 0.17, 0.17, 0.04, _matx(Color(0.85, 0.2, 0.15), 0.4), false, Vector3(0, 0, 90))
 	_mc(Vector3(2.86, 2.0, cz), 0.14, 0.14, 0.01, _matx(Color(0.97, 0.97, 0.95), 0.8), false, Vector3(0, 0, 90))
-	_mb(Vector3(2.85, 2.02, cz), Vector3(0.005, 0.1, 0.012), black)
-	_mb(Vector3(2.85, 2.0, cz + 0.04), Vector3(0.005, 0.012, 0.08), black)
+	# a mutatók a játékidőt mutatják: napszak.gd (ora_hozzaad)
 	_picture("z", -1.9, 1.0, 4.4, 1.6, 0.5, 0.4, 2)
 
 # nyitható hűtő: test x0..x0+0.62, a faltól z0..z0+0.62; az ajtó jobb oldalon zsanérozott
@@ -1654,18 +1665,7 @@ func _fridge(x0: float, z0: float) -> void:
 	for sy in [0.5, 0.82]:
 		_mb(Vector3(x0 + w / 2.0, sy, z0 + 0.27), Vector3(w - 0.09, 0.01, 0.42), glass)
 	_mb(Vector3(x0 + w / 2.0, 0.26, z0 + 0.3), Vector3(w - 0.1, 0.18, 0.45), _matx(Color(0.85, 0.95, 1.0, 0.35), 0.05))
-	# élelmiszer
-	_mb(Vector3(x0 + 0.15, 0.63, z0 + 0.2), Vector3(0.07, 0.24, 0.07), _matx(Color(0.95, 0.95, 0.97), 0.6))   # tej
-	_mb(Vector3(x0 + 0.15, 0.7, z0 + 0.2), Vector3(0.072, 0.05, 0.072), _matx(Color(0.2, 0.4, 0.8), 0.6))
-	_mb(Vector3(x0 + 0.33, 0.55, z0 + 0.25), Vector3(0.16, 0.08, 0.1), _matx(Color(0.95, 0.8, 0.25), 0.6))   # sajt
-	_mc(Vector3(x0 + 0.48, 0.57, z0 + 0.2), 0.04, 0.04, 0.12, _matx(Color(0.75, 0.15, 0.12), 0.2))          # befőtt
-	_mc(Vector3(x0 + 0.48, 0.64, z0 + 0.2), 0.042, 0.042, 0.02, _matx(Color(0.85, 0.7, 0.2), 0.3, 0.7))
-	_mc(Vector3(x0 + 0.3, 0.88, z0 + 0.2), 0.035, 0.035, 0.4, _matx(Color(0.55, 0.15, 0.12), 0.6), false, Vector3(0, 0, 90))   # szalámi
-	_mb(Vector3(x0 + 0.3, 0.86, z0 + 0.38), Vector3(0.3, 0.06, 0.1), _matx(Color(0.8, 0.7, 0.55), 0.8))   # tojástartó
-	for k in range(4):
-		_ms(Vector3(x0 + 0.19 + k * 0.075, 0.9, z0 + 0.38), Vector3(0.022, 0.03, 0.022), _matx(Color(0.95, 0.92, 0.85), 0.6))
-	for k in range(4):
-		_ms(Vector3(x0 + 0.15 + k * 0.1, 0.25, z0 + 0.3), Vector3(0.045, 0.045, 0.045), _matx([Color(0.9, 0.3, 0.1), Color(0.3, 0.6, 0.15)][k % 2], 0.6))
+	# élelmiszer: haztartas.gd (6 tojás, debreceni, tej, szalonna, felvehetők)
 	# belső világítás (csak a hűtőben)
 	var l := OmniLight3D.new()
 	l.position = Vector3(x0 + w / 2.0, 1.0, z0 + 0.35)
@@ -1687,9 +1687,6 @@ func _fridge(x0: float, z0: float) -> void:
 	_mb(Vector3(-w / 2.0, 1.33, 0.062), Vector3(0.14, 0.03, 0.005), chrome, false, Vector3.ZERO, door)
 	for by in [0.35, 0.7, 1.02]:
 		_mb(Vector3(-w / 2.0, by, -0.05), Vector3(w - 0.12, 0.07, 0.07), _matx(Color(0.92, 0.95, 0.97, 0.6), 0.1), false, Vector3.ZERO, door)
-	var bottles := [Color(0.2, 0.5, 0.2, 0.8), Color(0.55, 0.3, 0.1, 0.8), Color(0.9, 0.85, 0.3), Color(0.8, 0.2, 0.2)]
-	for k in range(4):
-		_mc(Vector3(-0.12 - k * 0.12, 0.47, -0.05), 0.03, 0.03, 0.22, _matx(bottles[k], 0.15), false, Vector3.ZERO, door)
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3(w, h, 0.07)
