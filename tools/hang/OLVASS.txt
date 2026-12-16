@@ -1,0 +1,9 @@
+A káromkodások hangja (sounds/hang/karom_N.ogg)
+
+Hang: Piper "hu_HU-imre-medium" (https://huggingface.co/rhasspy/piper-voices/tree/main/hu/hu_HU/imre/medium)
+A modell MIT licences, a tanítóadat (imre) CC0. A modellfájl (.onnx, 60 MB) nincs a repóban.
+
+Újragenerálás: pip install piper-tts, a .onnx és .onnx.json ebbe a mappába, majd
+  python generalas.py   (wav fájlok), utána ffmpeg-gel ogg:
+  ffmpeg -i kN.wav -af "asetrate=22050*0.94,aresample=44100,atempo=1.1,acompressor=threshold=-18dB:ratio=4:attack=5:release=60,volume=2.2,alimiter=limit=0.95" -c:a libvorbis -q:a 5 karom_N.ogg
+A mondatok sorrendje egyezzen az eletmod.gd KAROMKODAS listájával.

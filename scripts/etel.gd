@@ -22,7 +22,32 @@ static func uj(f: String) -> Etel:
 
 func _ready() -> void:
 	add_to_group("etelek")
-	set_physics_process(SUTES_IDO.has(fajta))
+	var uveg := fajta == "ures_uveg" or fajta == "sor"
+	set_physics_process(SUTES_IDO.has(fajta) or uveg)
+	if uveg:
+		# az üveg hangja, ha földet ér / nekiütődik valaminek
+		contact_monitor = true
+		max_contacts_reported = 4
+		body_entered.connect(_koppan)
+
+const KOPPAN_HANG := "res://sounds/sor/uveg_koppan.ogg"
+var _seb := 0.0                  # az előző fizikai lépés sebessége (az ütközés erejéhez)
+var _koppan_ido := 0
+var _hang3d: AudioStreamPlayer3D
+
+func _koppan(_mivel: Node) -> void:
+	var most := Time.get_ticks_msec()
+	if _seb < 0.7 or most - _koppan_ido < 120 or not ResourceLoader.exists(KOPPAN_HANG):
+		return
+	_koppan_ido = most
+	if _hang3d == null:
+		_hang3d = AudioStreamPlayer3D.new()
+		_hang3d.stream = load(KOPPAN_HANG)
+		_hang3d.unit_size = 3.0
+		add_child(_hang3d)
+	_hang3d.volume_db = linear_to_db(clampf(_seb / 5.0, 0.15, 1.0)) + 2.0
+	_hang3d.pitch_scale = randf_range(0.88, 1.15)
+	_hang3d.play()
 
 func _build() -> void:
 	part_id = "etel_" + fajta
@@ -183,6 +208,7 @@ func fogyaszt(e: Eletmod, jatekos) -> bool:
 # ---------------------------------------------------------------- sütés
 
 func _physics_process(delta: float) -> void:
+	_seb = linear_velocity.length()
 	if not SUTES_IDO.has(fajta) or freeze:
 		return
 	if _gaz.is_empty():

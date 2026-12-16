@@ -158,6 +158,15 @@ func _build_hud() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	# jobb klikk (rövid kattintás, húzás nélkül): a kézben lévő tárgy eldobása; jobb gombot nyomva húzva: forgatás
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and captured and not seat:
+		if event.pressed:
+			_jobb_t = Time.get_ticks_msec()
+			_jobb_mozg = 0.0
+		elif held != null and _jobb_mozg < 12.0 and Time.get_ticks_msec() - _jobb_t < 350:
+			_eldob()
+	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_jobb_mozg += event.relative.length()
 	if event is InputEventMouseMotion and captured and held and not (held is Benzinkanna) \
 			and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		# jobb egérgomb nyomva: a kézben lévő alkatrészt forgatjuk (a nézet áll)
@@ -481,9 +490,9 @@ func _update_hud() -> void:
 	elif held and _cel_slot != null:
 		text = "[Bal klikk] Beszerel: %s   [E] Letesz" % held.part_name
 	elif held is Etel:
-		text = "[E] Letesz: %s   %s" % [held.part_name, held.fogyaszt_szoveg()]
+		text = "[E] Letesz: %s   %s   [jobb klikk] Eldob" % [held.part_name, held.fogyaszt_szoveg()]
 	elif held:
-		text = "[E] Letesz: %s   [görgő] forgat   [SHIFT+görgő] billent   [jobb egér] szabadon forgat" % held.part_name
+		text = "[E] Letesz: %s   [jobb klikk] Eldob   [görgő] forgat   [SHIFT+görgő] billent   [jobb egér húzva] szabadon forgat" % held.part_name
 		var sl = _celzott_slot(held, 3.0)
 		if sl != null:
 			text = "Közelebb a helyéhez: %s" % sl.slot_name
@@ -614,6 +623,23 @@ func _drop() -> void:
 	var p := held
 	held = null
 	_release(p)
+
+# eldobás előre (könnyű tárgy messzebb repül, nehéz csak kiesik a kezedből)
+var _jobb_t := 0
+var _jobb_mozg := 0.0
+func _eldob() -> void:
+	var p := held
+	_drop()
+	var seb := clampf(5.5 * sqrt(1.0 / maxf(p.mass, 0.05)), 0.6, 7.5)
+	var irany := (-cam.global_basis.z + Vector3(0, 0.25, 0)).normalized()
+	p.linear_velocity = velocity + irany * seb
+	p.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-4, 4), randf_range(-6, 6)) * minf(1.0, seb / 4.0)
+	# egy pillanatig ne akadjon bele a játékosba
+	p.add_collision_exception_with(self)
+	var vissza := func():
+		if is_instance_valid(p):
+			p.remove_collision_exception_with(self)
+	get_tree().create_timer(0.4).timeout.connect(vissza)
 
 # [Bal klikk]: a kézben lévő étel / ital egy adagja, vagy ivás a nyitott csapból (eletmod.gd, etel.gd)
 func _fogyaszt() -> void:

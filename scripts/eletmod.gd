@@ -2,7 +2,7 @@ class_name Eletmod
 extends Node
 # A játékos szükségletei (0 = minden rendben, 100 = elviselhetetlen):
 #   éhség, szomjúság, pisilés (vizelési inger), fáradtság, kosz.
-# Az idő a játékidő szerint telik (napszak.gd). [P] nyomva tartva: pisilés.
+# Az idő a játékidő szerint telik (napszak.gd). [P]: pisilés indítása / abbahagyása (amíg ki nem ürül, folyik).
 # Ha az éhség vagy a szomjúság eléri a 100-at, elájulsz; ha a fáradtság, ott helyben elalszol;
 # ha a pisilés, bepisilsz. A HUD jobb alul mutatja az értékeket.
 
@@ -12,7 +12,7 @@ const NO_SZOMJ := 7.0
 const NO_HUGY := 5.0
 const NO_FARAD := 5.5
 const NO_KOSZ := 2.5
-const PISI_SEB := 22.0            # ennyit csökken a pisilés valós másodpercenként, amíg [P]-t nyomod
+const PISI_SEB := 22.0            # ennyit csökken a pisilés valós másodpercenként, amíg folyik ([P] be/ki)
 const WC_POZ := Vector3(3.85, 0.4, 0.55)
 
 var ehseg := 20.0
@@ -38,6 +38,7 @@ var _sotet: ColorRect
 var _sotet_felirat: Label
 var _pisi: CPUParticles3D
 var _pisil := false
+var _pisi_akar := false          # [P]-vel be/ki kapcsolt pisilés
 var _figy := {}                   # a már kiírt figyelmeztetések (név -> küszöb)
 var _tocsa_ido := 0.0
 var _ido := 0.0
@@ -49,6 +50,9 @@ var _karom_db := 0.0              # sok egymás utáni káromkodás egyre kevés
 var _nap_label: Label
 var _penz_label: Label
 var _cigi_szaj := 0.0             # 0 = a kéz lent, 1 = a cigi a szádnál
+var _cigi_elenged := false        # elszívás / eldobás után az [I]-t előbb fel kell engedni
+var _cigi_dob := false            # épp eldobja (animáció)
+var _i_utolso := -10000           # az előző [I] lenyomás ideje (ms), a dupla nyomáshoz
 var _blackout := false
 var _font: SystemFont
 
@@ -164,15 +168,22 @@ func iszik(mennyi: float, hugy_plusz: float) -> void:
 # ---------------------------------------------------------------- pisilés [P]
 
 func _pisiles(delta: float) -> void:
-	var akar := Input.is_action_pressed("pisil") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	# egy [P] nyomásra elkezded és addig folyik, amíg ki nem ürül a hólyag; újabb [P]-re abbahagyod
+	if Input.is_action_just_pressed("pisil") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_pisi_akar = not _pisi_akar
+		if not _pisi_akar and _pisil:
+			jatekos._uzen("Abbahagytad", 1.0)
+	var akar := _pisi_akar
 	if akar and jatekos.seat != null:
 		if Input.is_action_just_pressed("pisil"):
 			jatekos._uzen("Előbb szállj ki az autóból")
 		akar = false
+		_pisi_akar = false
 	if akar and hugy <= 0.5:
 		if Input.is_action_just_pressed("pisil"):
 			jatekos._uzen("Most nem kell pisilned")
 		akar = false
+		_pisi_akar = false
 	if akar and not _pisil:
 		_pisil = true
 		_tocsa_ido = 0.0
@@ -187,6 +198,7 @@ func _pisiles(delta: float) -> void:
 			jatekos._uzen("Pisilsz...", 1.5)
 	elif not akar and _pisil:
 		_pisil = false
+		_pisi_akar = false
 		if hugy <= 0.5:
 			jatekos._uzen("Megkönnyebbültél", 1.5)
 	if _pisi != null:
@@ -204,6 +216,8 @@ func _pisiles(delta: float) -> void:
 				_tocsa()
 		if hugy <= 0.0:
 			_pisil = false
+			_pisi_akar = false
+			jatekos._uzen("Megkönnyebbültél", 1.5)
 
 # hova megy a sugár: "wc", "fedel" (csukott WC-fedél), "lakas" (a ház padlója) vagy "kint"
 func _pisi_hely() -> String:
@@ -252,6 +266,7 @@ func _bepisil() -> void:
 	hugy = 0.0
 	kosz = minf(100.0, kosz + 35.0)
 	_pisil = false
+	_pisi_akar = false
 	jatekos._uzen("Nem bírtad tovább: bepisiltél! Ideje lezuhanyozni.", 4.0)
 
 # ---------------------------------------------------------------- alvás, zuhany, ájulás
@@ -313,6 +328,7 @@ func _eltelik_alva(orak: float) -> void:
 func _elsotetit(szoveg: String, ido: float, kozben: Callable, alfa := 1.0) -> void:
 	alszik = true
 	_pisil = false
+	_pisi_akar = false
 	if _pisi != null:
 		_pisi.emitting = false
 	jatekos.set_physics_process(false)
@@ -361,8 +377,21 @@ func _ittas_kamera() -> void:
 # [I] nyomva tartva: a cigit a szádhoz emeled és szívod (csak akkor ég és csak akkor csökken a stressz);
 # elengedve leengeded. Az első nyomásra rágyújtasz, a szál végén elnyomod.
 func _cigizes(delta: float) -> void:
+	if _cigi_dob:
+		return
 	var nyomja := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_pressed("cigi")
-	if nyomja and _cigi_t <= 0.0:
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_action_just_pressed("cigi"):
+		var most := Time.get_ticks_msec()
+		if _cigi_t > 0.0 and most - _i_utolso < 350:
+			# [I][I] gyorsan egymás után: eldobod a cigit
+			_i_utolso = -10000
+			_cigi_eldob()
+			return
+		_i_utolso = most
+	if not nyomja:
+		_cigi_elenged = false
+	# egy szál elszívása után csak egy új [I] nyomásra gyújtasz rá (a nyomva tartott gomb nem számít újnak)
+	if nyomja and _cigi_t <= 0.0 and not _cigi_elenged:
 		_cigi_t = CIGI_IDO
 		_cigi_szaj = 0.0
 		jatekos._uzen("Rágyújtottál", 1.5)
@@ -391,7 +420,61 @@ func _cigizes(delta: float) -> void:
 	_fust.emitting = _cigi_szaj < 0.6 or not nyomja
 	if _cigi_t <= 0.0:
 		_cigi_mutat(false)
+		_cigi_elenged = true
 		jatekos._uzen("Elnyomtad a csikket", 1.5)
+
+# a cigi eldobása: a kéz előre pöccint, a csikk kirepül és a földön még egy darabig parázslik, füstöl
+func _cigi_eldob() -> void:
+	_cigi_dob = true
+	_fust.emitting = false
+	var tw := create_tween()
+	tw.tween_property(_cigi_vm, "position", Vector3(0.2, -0.24, -0.34), 0.12).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(_cigi_vm, "rotation_degrees", Vector3(-35, 0, -40), 0.12)
+	tw.tween_property(_cigi_vm, "position", Vector3(0.24, -0.1, -0.5), 0.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(_cigi_vm, "rotation_degrees", Vector3(-110, 0, -20), 0.1)
+	tw.tween_callback(_cigi_kirepul)
+
+func _cigi_kirepul() -> void:
+	var csikk_test := RigidBody3D.new()
+	csikk_test.mass = 0.01
+	csikk_test.continuous_cd = true
+	csikk_test.collision_layer = 0
+	csikk_test.collision_mask = 1
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.012, 0.09, 0.012)
+	cs.shape = bs
+	cs.position.y = -0.01
+	csikk_test.add_child(cs)
+	var csikk := _cigi_vm.duplicate() as Node3D
+	csikk.visible = true
+	csikk_test.add_child(csikk)
+	get_parent().add_child(csikk_test)
+	csikk_test.global_transform = _cigi_vm.global_transform
+	csikk.transform = Transform3D()
+	var cam: Camera3D = jatekos.cam
+	csikk_test.linear_velocity = jatekos.velocity + (-cam.global_basis.z * 4.0 + cam.global_basis.x * 1.2 + Vector3.UP * 1.8)
+	csikk_test.angular_velocity = cam.global_basis.x * 18.0 + Vector3(0, randf_range(-5, 5), 0)
+	# a földön tovább parázslik és füstöl, aztán kialszik
+	var parazs := csikk.get_node("parazs") as MeshInstance3D
+	var izzo := (parazs.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+	izzo.emission_energy_multiplier = 3.0
+	parazs.material_override = izzo
+	var fust := parazs.get_child(0) as CPUParticles3D
+	fust.emitting = true
+	var tw := csikk_test.create_tween()
+	tw.tween_property(izzo, "emission_energy_multiplier", 0.0, 14.0)
+	tw.parallel().tween_callback(func(): fust.emitting = false).set_delay(8.0)
+	tw.tween_interval(45.0)
+	tw.tween_callback(csikk_test.queue_free)
+	_cigi_vm.visible = false
+	_cigi_vm.position = Vector3(0.17, -0.2, -0.36)
+	_cigi_vm.rotation_degrees = Vector3(-60, 0, -25)
+	_cigi_t = 0.0
+	_cigi_szaj = 0.0
+	_cigi_dob = false
+	_cigi_elenged = Input.is_action_pressed("cigi")
+	jatekos._uzen("Eldobtad a cigit", 1.5)
 
 func _cigi_mutat(be: bool) -> void:
 	if _cigi_vm == null and jatekos != null and jatekos.cam != null:
@@ -464,22 +547,21 @@ func _cigi_mutat(be: bool) -> void:
 		_cigi_vm.visible = be
 		_fust.emitting = be
 
-# a karakter hangosan kimondja (a Windows magyar felolvasó hangjával, pl. "Microsoft Szabolcs";
-# kell hozzá: project.godot [audio] general/text_to_speech=true). Ha nincs magyar hang, csak felirat.
-var _hang_id := ""
+# a karakter hangosan kimondja: előre legenerált felvételek (sounds/hang/karom_N.ogg, a KAROMKODAS sorrendjében;
+# Piper "imre" magyar hang, MIT / CC0, tools/hang/OLVASS.txt). Részegen mélyebb és lassabb.
+var _hang: AudioStreamPlayer
 func _mond(t: String) -> void:
-	if _hang_id == "":
-		var hangok := DisplayServer.tts_get_voices_for_language("hu")
-		if hangok.is_empty():
-			_hang_id = "-"
-		else:
-			_hang_id = hangok[0]
-	if _hang_id == "-":
+	var i := KAROMKODAS.find(t)
+	var ut := "res://sounds/hang/karom_%d.ogg" % i
+	if i < 0 or not ResourceLoader.exists(ut):
 		return
-	DisplayServer.tts_stop()
-	# ingerült, kicsit mélyebb, gyorsabb hang; részegen lassabb
-	var tempo := 1.15 - clampf(ittas / 100.0, 0.0, 1.0) * 0.35
-	DisplayServer.tts_speak(t, _hang_id, 100, 0.85, tempo)
+	if _hang == null:
+		_hang = AudioStreamPlayer.new()
+		_hang.volume_db = 2.0
+		add_child(_hang)
+	_hang.stream = load(ut)
+	_hang.pitch_scale = randf_range(0.95, 1.05) - clampf(ittas / 100.0, 0.0, 1.0) * 0.15
+	_hang.play()
 
 func _karomkodas(delta: float) -> void:
 	_karom_t += delta
